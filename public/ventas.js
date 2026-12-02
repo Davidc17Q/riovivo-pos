@@ -18,7 +18,9 @@ for (const el of document.querySelectorAll('#recibido, [data-parte], #descuento,
 
 // Orden de las categorías en caja: primero el spa, luego la comida. Las demás, al final.
 const PRIORIDAD = ['Experiencias', 'Para dos', 'Catering', 'Restaurante', 'Asados y picadas', 'Heladería', 'Bebidas'];
-const rango = (c) => (PRIORIDAD.indexOf(c) + 1 || PRIORIDAD.length + 1);
+// Al final de todo, después de cualquier categoría nueva.
+const ULTIMAS = ['Domicilios'];
+const rango = (c) => (ULTIMAS.includes(c) ? 999 : PRIORIDAD.indexOf(c) + 1 || PRIORIDAD.length + 1);
 const categorias = () => [...new Set(productos.map((p) => p.categoria))].sort((a, b) => rango(a) - rango(b) || a.localeCompare(b));
 
 // Color e ícono por categoría: ayudan a encontrar el producto con la vista.
@@ -31,10 +33,11 @@ const ICONOS = {
   helado: '<path d="M7 11a5 5 0 0 1 10 0Z"/><path d="m7 11 5 10 5-10"/>',
   vaso: '<path d="M6 3h12l-1.5 17a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1Z"/><path d="M6.5 9h11"/>',
   chispa: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
+  bolsa: '<path d="M6 7h12l-1 13H7Z"/><path d="M9 7a3 3 0 0 1 6 0"/>',
 };
 function estiloCategoria(cat) {
   const c = cat.toLowerCase();
-  const icono = /experien|spa|masaj|terap/.test(c) ? 'loto' : /dos|hosped|pareja|habita/.test(c) ? 'corazon'
+  const icono = /domicil/.test(c) ? 'bolsa' : /experien|spa|masaj|terap/.test(c) ? 'loto' : /dos|hosped|pareja|habita/.test(c) ? 'corazon'
     : /asad|picad|parrill/.test(c) ? 'fuego' : /helad|postre/.test(c) ? 'helado'
     : /bebid|jugo|bar\b/.test(c) ? 'vaso' : /comid|plato|restaur|catering|almuer/.test(c) ? 'plato' : 'chispa';
   const orden = categorias().indexOf(cat);
@@ -99,6 +102,8 @@ function celebrar(v) {
 async function cargarProductos() {
   const orden = new Map();
   productos = await api('GET', '/api/productos');
+  // Los domicilios se suman solos en los pedidos de mesa: en la caja van en su propia categoría, al final.
+  for (const p of productos) if (/^domicilio/i.test(p.nombre)) p.categoria = 'Domicilios';
   categorias().forEach((c, i) => orden.set(c, i));
   productos.sort((a, b) => orden.get(a.categoria) - orden.get(b.categoria)); // estable: conserva el orden por nombre
   // Si un producto se desactivó mientras estaba en la venta, se retira.
