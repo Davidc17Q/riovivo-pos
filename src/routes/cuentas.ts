@@ -146,7 +146,7 @@ export async function rutasCuentas(app: FastifyInstance) {
       const c = await cuentaAbierta(tx, id);
       const items = await tx.cuentaItem.findMany({ where: { cuentaId: id } });
       if (items.length === 0) throw new ErrorHttp(400, 'La cuenta no tiene consumos para cobrar');
-      const v = await crearVenta(tx, usuarioId, new Map(items.map((i) => [i.productoId, i.cantidad])), pago, c.nombre);
+      const v = await crearVenta(tx, usuarioId, new Map(items.map((i) => [i.productoId, i.cantidad])), pago, c.nombre, req.usuario!.rol);
       await tx.cuenta.update({ where: { id }, data: { estado: 'COBRADA', cerradaEn: new Date(), ventaId: v.id } });
       return v;
     });

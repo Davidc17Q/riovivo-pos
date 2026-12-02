@@ -117,7 +117,11 @@ async function api(metodo, url, cuerpo) {
 }
 
 let relojAviso;
-function aviso(texto, mal = false) {
+/**
+ * Mensaje corto abajo de la pantalla. Con `accion` ({ texto, fn }) muestra un botón
+ * (por ejemplo "Deshacer") y se queda un poco más.
+ */
+function aviso(texto, mal = false, accion = null) {
   let el = $('#aviso');
   if (!el) {
     el = document.createElement('div');
@@ -126,10 +130,45 @@ function aviso(texto, mal = false) {
     document.body.append(el);
   }
   el.textContent = texto;
+  if (accion) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = accion.texto;
+    b.onclick = () => { el.hidden = true; accion.fn(); };
+    el.append(b);
+  }
   el.className = mal ? 'mal' : '';
   el.hidden = false;
   clearTimeout(relojAviso);
-  relojAviso = setTimeout(() => (el.hidden = true), mal ? 6000 : 3000);
+  relojAviso = setTimeout(() => (el.hidden = true), accion ? 6000 : mal ? 6000 : 3000);
+}
+
+// ---------- Campos de dinero ----------
+// Se escriben con separador de miles ("430.000") para no confundir un cero, y se leen como número.
+const fmtMiles = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 });
+/** Pesos escritos en el campo (null si está vacío). */
+function leerPesos(el) {
+  const d = String(el.value).replace(/\D/g, '');
+  return d === '' ? null : Number(d);
+}
+function ponerPesos(el, n) {
+  el.value = n === null || n === undefined || n === '' ? '' : fmtMiles.format(Number(n));
+}
+/** Convierte un campo numérico en campo de pesos: teclado numérico, puntos de miles y sin flechas. */
+function campoPesos(el) {
+  el.type = 'text';
+  el.inputMode = 'numeric';
+  el.autocomplete = 'off';
+  el.addEventListener('input', () => {
+    const pos = el.selectionStart ?? el.value.length;
+    const digitosAntes = el.value.slice(0, pos).replace(/\D/g, '').length;
+    const n = leerPesos(el);
+    el.value = n === null ? '' : fmtMiles.format(Math.min(n, 2_000_000_000));
+    // El cursor queda después del mismo número de dígitos que antes.
+    let i = 0;
+    for (let vistos = 0; i < el.value.length && vistos < digitosAntes; i++) if (/\d/.test(el.value[i])) vistos++;
+    if (document.activeElement === el) el.setSelectionRange(i, i);
+  });
 }
 
 /** Confirmación con diálogo propio (legible en tablet). Resuelve true si se acepta. */
@@ -229,16 +268,34 @@ function sumarDias(dia, n) {
 
 /** Pestañas: botones [data-vista] muestran la sección #vista-<nombre>. */
 function iniciarPestanas(alAbrir) {
-  const botones = [...document.querySelectorAll('.pestanas button')];
+  const botones = [...document.querySelectorAll('.pestanas button[data-vista]')];
+  // Patrón de pestañas accesible: cada pestaña controla su panel y se recorren con las flechas.
+  for (const b of botones) {
+    const panel = $(`#vista-${b.dataset.vista}`);
+    b.id ||= `pestana-${b.dataset.vista}`;
+    b.setAttribute('aria-controls', panel.id);
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', b.id);
+  }
   function abrir(nombre) {
     for (const b of botones) {
       const activa = b.dataset.vista === nombre;
       b.setAttribute('aria-selected', activa);
+      b.tabIndex = activa ? 0 : -1;
       $(`#vista-${b.dataset.vista}`).hidden = !activa;
     }
+    document.body.dataset.vista = nombre;
     alAbrir(nombre);
   }
-  for (const b of botones) b.onclick = () => abrir(b.dataset.vista);
+  for (const b of botones) {
+    b.onclick = () => abrir(b.dataset.vista);
+    b.onkeydown = (e) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      const i = (botones.indexOf(b) + (e.key === 'ArrowRight' ? 1 : -1) + botones.length) % botones.length;
+      botones[i].focus();
+      abrir(botones[i].dataset.vista);
+    };
+  }
   abrir(botones[0].dataset.vista);
 }
 

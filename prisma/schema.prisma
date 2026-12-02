@@ -128,6 +128,8 @@ model Venta {
   usuario         Usuario                @relation("VentaVendedor", fields: [usuarioId], references: [id])
   subtotal        Int
   descuento       Int                    @default(0)
+  // Obligatorio cuando hay descuento: queda a la vista de la administración.
+  motivoDescuento String?
   total           Int
   metodoPago      MetodoPago
   pagos           VentaPago[]

@@ -2,13 +2,14 @@
 // usa la pantalla de cocina (comandas). Así cada negocio activa solo lo que usa.
 import type { FastifyInstance } from 'fastify';
 import { prisma } from '../db';
-import { ErrorHttp, objeto, texto } from '../util';
+import { ErrorHttp, entero, objeto, texto } from '../util';
 
 const TEXTO_RESENA = '¿Cómo te fue? Escanea y califica tu experiencia';
 const NOCHE_DESDE = '18:00';
 export const METODOS_PAGO = ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA'] as const;
 export type MetodoBasico = (typeof METODOS_PAGO)[number];
-const CLAVES = ['resenaUrl', 'resenaTexto', 'domicilioNocheDesde', 'metodosPago', 'comandas'];
+const CLAVES = ['resenaUrl', 'resenaTexto', 'domicilioNocheDesde', 'metodosPago', 'comandas', 'descuentoMaxVendedor'];
+const DESCUENTO_MAX_VENDEDOR = 10; // % que un vendedor puede dar sin administrador
 
 export async function leerAjustes() {
   const filas = await prisma.ajuste.findMany({ where: { clave: { in: CLAVES } } });
@@ -21,6 +22,7 @@ export async function leerAjustes() {
     metodosPago: metodos.length ? metodos : [...METODOS_PAGO],
     // Pantalla de cocina y comandas: solo si el negocio prepara pedidos en su propia cocina.
     comandas: (v.comandas ?? 'si') === 'si',
+    descuentoMaxVendedor: v.descuentoMaxVendedor === undefined ? DESCUENTO_MAX_VENDEDOR : Number(v.descuentoMaxVendedor),
   };
 }
 const leer = leerAjustes;
@@ -58,6 +60,7 @@ export async function rutasAjustes(app: FastifyInstance) {
       if (!metodos.length) throw new ErrorHttp(400, 'Deja al menos un método de pago habilitado');
     }
     const comandas = b.comandas === undefined ? actuales.comandas : b.comandas === true;
+    const descuentoMax = b.descuentoMaxVendedor === undefined || b.descuentoMaxVendedor === '' ? actuales.descuentoMaxVendedor : entero(Number(b.descuentoMaxVendedor), 'Descuento máximo del vendedor', 0, 100);
     await prisma.$transaction([
       resenaUrl === null
         ? prisma.ajuste.deleteMany({ where: { clave: 'resenaUrl' } })
@@ -65,6 +68,7 @@ export async function rutasAjustes(app: FastifyInstance) {
       prisma.ajuste.upsert({ where: { clave: 'resenaTexto' }, create: { clave: 'resenaTexto', valor: resenaTexto }, update: { valor: resenaTexto } }),
       prisma.ajuste.upsert({ where: { clave: 'domicilioNocheDesde' }, create: { clave: 'domicilioNocheDesde', valor: noche }, update: { valor: noche } }),
       prisma.ajuste.upsert({ where: { clave: 'metodosPago' }, create: { clave: 'metodosPago', valor: metodos.join(',') }, update: { valor: metodos.join(',') } }),
+      prisma.ajuste.upsert({ where: { clave: 'descuentoMaxVendedor' }, create: { clave: 'descuentoMaxVendedor', valor: String(descuentoMax) }, update: { valor: String(descuentoMax) } }),
       prisma.ajuste.upsert({ where: { clave: 'comandas' }, create: { clave: 'comandas', valor: comandas ? 'si' : 'no' }, update: { valor: comandas ? 'si' : 'no' } }),
     ]);
     return leer();

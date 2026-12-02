@@ -13,7 +13,7 @@
 </head>
 <body>
   <header class="barra">
-    <span class="marca"><img src="/static/img/loto.svg" alt=""> RioVivo Spa <small>Administración</small></span>
+    <span class="marca"><img src="/static/img/loto.svg" alt=""> Río Vivo Spa <small>Administración</small></span>
     <nav class="pestanas" role="tablist">
       <button role="tab" data-vista="productos">Productos</button>
       <button role="tab" data-vista="inventario">Inventario</button>
@@ -97,12 +97,17 @@
       <div class="ajustes">
         <form class="panel apilado" id="form-ajustes">
           <h3>QR de reseñas en el ticket</h3>
-          <p class="tenue chico" style="margin:0">Pega el enlace del punto de NFCloud en modo encuesta (por ejemplo <code>https://nfcloudco.com/r/ABC123</code>). Cada ticket impreso llevará un QR hacia él: el cliente califica, y si le fue bien termina en las reseñas de Google. Déjalo vacío para no imprimir QR.</p>
+          <p class="tenue chico" style="margin:0">El enlace al que lleva el QR del ticket para que el cliente califique su visita (te lo da NFCloud, por ejemplo <code>https://nfcloudco.com/r/ABC123</code>). Si le fue bien, termina en las reseñas de Google. Déjalo vacío para imprimir el ticket sin QR.</p>
           <label>Enlace de reseñas
             <input type="url" id="a-resena-url" maxlength="200" placeholder="https://nfcloudco.com/r/…" autocomplete="off">
           </label>
+          <button type="button" class="btn mini" id="probar-enlace" style="justify-self:start">Probar enlace</button>
           <label>Texto bajo el QR
             <input type="text" id="a-resena-texto" maxlength="80">
+          </label>
+          <h3 style="margin-top:10px">Descuentos</h3>
+          <label>Un vendedor puede dar hasta este porcentaje sin administrador
+            <input type="number" id="a-descuento-max" min="0" max="100" step="1" inputmode="numeric" style="max-width:140px">
           </label>
           <h3 style="margin-top:10px">Métodos de pago</h3>
           <div class="checks" id="a-metodos">
@@ -145,13 +150,18 @@
       <form class="fila panel" id="form-reporte" style="margin-top:12px">
         <label>Desde <input type="date" id="desde" required></label>
         <label>Hasta <input type="date" id="hasta" required></label>
-        <button class="btn primario fijo">Consultar</button>
+        <span class="tenue chico">Se actualiza solo al cambiar las fechas.</span>
       </form>
       <div class="kpis">
-        <div class="kpi"><span>Total vendido</span><b id="rep-total"></b></div>
-        <div class="kpi"><span>Ventas</span><b id="rep-ventas"></b></div>
+        <div class="kpi"><span>Total vendido</span><b id="rep-total"></b><small class="delta" id="rep-total-delta"></small></div>
+        <div class="kpi"><span>Ventas</span><b id="rep-ventas"></b><small class="delta" id="rep-ventas-delta"></small></div>
+        <div class="kpi"><span>Ticket promedio</span><b id="rep-ticket"></b><small class="delta" id="rep-ticket-delta"></small></div>
         <div class="kpi"><span>Descuentos otorgados</span><b id="rep-descuentos"></b></div>
         <div class="kpi"><span>Anuladas (no cuentan)</span><b id="rep-anuladas"></b></div>
+      </div>
+      <div class="panel tendencia-panel">
+        <div class="cabecera" style="margin:0 0 8px"><h3 style="font-size:1rem;margin:0">Ventas por día</h3><span class="tenue chico" id="rep-mejor"></span></div>
+        <div class="tendencia" id="rep-tendencia" role="img"></div>
       </div>
       <!-- Dos columnas independientes: la lista larga de productos no deja huecos bajo las demás. -->
       <div class="reporte-columnas">
@@ -215,6 +225,7 @@
       <label class="check"><input type="checkbox" id="p-activo"> Activo</label>
       <p class="error" id="error-producto" role="alert" hidden></p>
       <div class="botones">
+        <button type="button" class="btn peligro borrar-producto" id="borrar-producto" hidden>Borrar producto</button>
         <button type="button" class="btn" data-cerrar>Cancelar</button>
         <button class="btn primario">Guardar</button>
       </div>

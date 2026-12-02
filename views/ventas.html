@@ -13,7 +13,7 @@
 </head>
 <body>
   <header class="barra">
-    <span class="marca"><img src="/static/img/loto.svg" alt=""> RioVivo Spa <small>Ventas</small></span>
+    <span class="marca"><img src="/static/img/loto.svg" alt=""> Río Vivo Spa <small>Ventas</small></span>
     <nav class="pestanas" role="tablist">
       <button role="tab" data-vista="nueva">Nueva venta</button>
       <button role="tab" data-vista="pedidos">Pedidos <span class="contador" id="n-pedidos" hidden></span></button>
@@ -30,14 +30,23 @@
   </header>
 
   <main>
+    <button type="button" class="banda-pedidos" id="banda-pedidos" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+      <span id="banda-texto"></span><b>Ver pedidos</b>
+    </button>
     <section id="vista-nueva" class="venta">
-      <div class="error aviso-caja" id="sin-caja" role="alert" hidden>
-        <span><b>No hay caja abierta.</b> Abre la caja con su base para poder registrar ventas.</span>
+      <div class="aviso-info aviso-caja" id="sin-caja" role="status" hidden>
+        <span><b>Caja cerrada.</b> Ábrela con la base del turno para empezar a cobrar.</span>
         <button type="button" class="btn mini" id="ir-caja">Abrir caja</button>
       </div>
       <div>
         <input type="search" id="buscar" placeholder="Buscar producto o servicio" aria-label="Buscar producto o servicio" style="margin:0">
+        <p class="atajos" id="atajos"><kbd>/</kbd> buscar · <kbd>Enter</kbd> agrega el primero · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> cobra</p>
         <div class="chips" id="categorias"></div>
+        <div class="frecuentes" id="frecuentes" hidden>
+          <span>Frecuentes en esta caja</span>
+          <div id="lista-frecuentes"></div>
+        </div>
         <div class="productos" id="productos"></div>
       </div>
 
@@ -61,20 +70,28 @@
         <div class="cuerpo-venta">
         <label class="referencia">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12 12 20l-8-8V4h8Z"/><circle cx="8.5" cy="8.5" r="1.5"/></svg>
-          <span class="oculto">Cliente, mesa, cabaña o habitación</span>
-          <input type="text" id="referencia" maxlength="60" placeholder="Cliente, mesa o cabaña (opcional)" autocomplete="off">
+          <span class="oculto">Cliente, mesa o habitación</span>
+          <input type="text" id="referencia" maxlength="60" placeholder="Cliente, mesa o habitación (opcional)" autocomplete="off">
         </label>
         <div id="lineas"></div>
-        <div class="fila" style="margin-top:14px">
-          <label>Descuento
-            <input type="number" id="descuento" min="0" step="1" inputmode="numeric" placeholder="0">
+        <button type="button" class="texto-btn agregar-descuento" id="agregar-descuento">+ Agregar descuento</button>
+        <div class="bloque-descuento" id="bloque-descuento" hidden>
+          <div class="fila">
+            <label>Descuento
+              <input type="text" id="descuento" inputmode="numeric" placeholder="0">
+            </label>
+            <label class="fijo">Tipo
+              <select id="tipo-descuento" style="width:90px">
+                <option value="pesos">$</option>
+                <option value="porcentaje">%</option>
+              </select>
+            </label>
+          </div>
+          <label>Motivo del descuento
+            <input type="text" id="motivo-descuento" maxlength="120" placeholder="Ej. cliente frecuente, cortesía, promoción" autocomplete="off">
           </label>
-          <label class="fijo">Tipo
-            <select id="tipo-descuento" style="width:90px">
-              <option value="pesos">$</option>
-              <option value="porcentaje">%</option>
-            </select>
-          </label>
+          <p class="tenue chico" id="tope-descuento"></p>
+          <button type="button" class="texto-btn" id="quitar-descuento">Quitar descuento</button>
         </div>
         <div class="totales">
           <div><span>Subtotal</span><span class="num" id="subtotal"></span></div>
@@ -92,9 +109,9 @@
         </div>
         <!-- Pago dividido: cuánto va por cada método. Se cobra cuando no falta nada. -->
         <div class="reparto" id="reparto" hidden>
-          <label><span>Efectivo</span><input type="number" data-parte="EFECTIVO" min="0" step="1" inputmode="numeric" placeholder="0"><button type="button" class="texto-btn" data-resto="EFECTIVO">Resto</button></label>
-          <label><span>Tarjeta</span><input type="number" data-parte="TARJETA" min="0" step="1" inputmode="numeric" placeholder="0"><button type="button" class="texto-btn" data-resto="TARJETA">Resto</button></label>
-          <label><span>Transferencia</span><input type="number" data-parte="TRANSFERENCIA" min="0" step="1" inputmode="numeric" placeholder="0"><button type="button" class="texto-btn" data-resto="TRANSFERENCIA">Resto</button></label>
+          <label><span>Efectivo</span><input type="number" data-parte="EFECTIVO" min="0" step="1" inputmode="numeric" placeholder="0"><button type="button" class="texto-btn" data-resto="EFECTIVO">Lo que falta</button></label>
+          <label><span>Tarjeta</span><input type="number" data-parte="TARJETA" min="0" step="1" inputmode="numeric" placeholder="0"><button type="button" class="texto-btn" data-resto="TARJETA">Lo que falta</button></label>
+          <label><span>Transferencia</span><input type="number" data-parte="TRANSFERENCIA" min="0" step="1" inputmode="numeric" placeholder="0"><button type="button" class="texto-btn" data-resto="TRANSFERENCIA">Lo que falta</button></label>
           <p class="estado-pago" id="estado-pago" aria-live="polite"></p>
         </div>
         <!-- Efectivo: con cuánto paga el cliente y cuánto se le devuelve. -->
@@ -106,6 +123,8 @@
         </div>
         </div>
         <div class="pie-venta">
+          <div class="venta-lista" id="venta-lista" role="status" hidden></div>
+          <p class="error error-cobro" id="error-cobro" role="alert" hidden></p>
           <button class="btn primario grande" id="cobrar">Registrar venta</button>
           <button type="button" class="btn a-cuenta" id="a-cuenta" hidden>Cargar a una cuenta</button>
           <button type="button" class="texto-btn cancelar-cuenta" id="cancelar-cuenta" hidden>Cancelar esta cuenta</button>
@@ -116,6 +135,10 @@
     <section id="vista-pedidos" hidden>
       <div class="cabecera">
         <h2>Pedidos de las mesas</h2>
+        <button type="button" class="btn mini sonido-pedidos" id="sonido-pedidos" aria-pressed="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path class="ondas" d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/><path class="mudo" d="m22 9-6 6M16 9l6 6"/></svg>
+          <span id="texto-sonido-pedidos">Aviso con sonido</span>
+        </button>
       </div>
       <p class="tenue" style="margin-top:0">Llegan desde la carta cuando el cliente toca la tarjeta de su mesa. Revisa cada producto y acéptalo: se carga a la cuenta de la mesa y sale la comanda. Nada se cobra hasta cobrar la cuenta.</p>
       <div class="pedidos" id="lista-pedidos"></div>
@@ -148,6 +171,7 @@
       <div class="kpis">
         <div class="kpi solo-admin"><span>Total vendido</span><b id="hoy-total"></b></div>
         <div class="kpi"><span>Ventas</span><b id="hoy-cantidad"></b></div>
+        <div class="kpi"><span>Última venta</span><b id="hoy-ultima"></b></div>
         <div class="kpi solo-admin"><span>Efectivo</span><b id="hoy-EFECTIVO"></b></div>
         <div class="kpi solo-admin"><span>Tarjeta</span><b id="hoy-TARJETA"></b></div>
         <div class="kpi solo-admin"><span>Transferencia</span><b id="hoy-TRANSFERENCIA"></b></div>

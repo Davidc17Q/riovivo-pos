@@ -46,14 +46,13 @@ function pintarProductos() {
   const lista = productos.filter((p) => !q || `${p.nombre} ${p.categoria}`.toLowerCase().includes(q));
   $('#tabla-productos').innerHTML = lista.length
     ? lista.map((p) => `<tr>
-        <td><b>${esc(p.nombre)}</b>${p.seVende ? '' : ' <span class="etiqueta gris">Insumo</span>'}${ESTACIONES[p.estacion] ? ` <span class="etiqueta">${ESTACIONES[p.estacion]}</span>` : ''}</td>
+        <td><b>${esc(p.nombre)}</b>${p.seVende ? '' : ' <span class="etiqueta gris">Insumo</span>'}${ajustesAdmin?.comandas !== false && ESTACIONES[p.estacion] ? ` <span class="etiqueta">${ESTACIONES[p.estacion]}</span>` : ''}</td>
         <td>${esc(p.categoria)}</td>
         <td class="num">${cop(p.precio)}</td>
         <td>${p.controlaStock ? `${p.stock} und.` : '<span class="tenue">No lleva</span>'}</td>
         <td><span class="etiqueta ${p.activo ? '' : 'gris'}">${p.activo ? 'Activo' : 'Inactivo'}</span></td>
         <td class="acciones">
           <button class="btn mini" data-editar="${p.id}">Editar</button>
-          <button class="btn mini peligro" data-borrar="${p.id}">Borrar</button>
         </td></tr>`).join('')
     : `<tr><td colspan="6" class="vacio">${productos.length ? 'Ningún producto coincide con la búsqueda.' : 'Aún no hay productos. Crea el primero.'}</td></tr>`;
 }
@@ -61,6 +60,7 @@ $('#buscar-producto').oninput = pintarProductos;
 
 function abrirProducto(p) {
   editandoId = p?.id ?? null;
+  $('#borrar-producto').hidden = !p;
   $('#titulo-producto').textContent = p ? 'Editar producto' : 'Nuevo producto';
   $('#p-nombre').value = p?.nombre ?? '';
   $('#p-categoria').value = p?.categoria ?? '';
@@ -73,14 +73,17 @@ function abrirProducto(p) {
 }
 
 $('#nuevo-producto').onclick = () => abrirProducto(null);
-$('#tabla-productos').onclick = async (e) => {
-  const b = e.target.closest('button');
-  if (!b) return;
-  if (b.dataset.editar) return abrirProducto(productos.find((p) => p.id === Number(b.dataset.editar)));
-  const p = productos.find((x) => x.id === Number(b.dataset.borrar));
-  if (!p || !(await confirmar(`¿Borrar "${p.nombre}"? Esta acción no se puede deshacer.`, 'Borrar'))) return;
+$('#tabla-productos').onclick = (e) => {
+  const b = e.target.closest('[data-editar]');
+  if (b) abrirProducto(productos.find((p) => p.id === Number(b.dataset.editar)));
+};
+// Borrar solo desde el diálogo: para sacar un producto de la caja basta con desactivarlo.
+$('#borrar-producto').onclick = async () => {
+  const p = productos.find((x) => x.id === editandoId);
+  if (!p || !(await confirmar(`¿Borrar "${p.nombre}"? Esta acción no se puede deshacer. Si ya tiene ventas, mejor desactívalo.`, 'Borrar'))) return;
   try {
     await api('DELETE', `/api/productos/${p.id}`);
+    $('#dlg-producto').close();
     aviso('Producto borrado');
     await cargarProductos();
   } catch (err) {
@@ -177,7 +180,7 @@ $('#tabla-cajas').onclick = (e) => {
 };
 $('#imprimir').onclick = () => window.print();
 alEnviar($('#dlg-cierre'), async () => {
-  const efectivoContado = Number($('#c-contado').value);
+  const efectivoContado = leerPesos($('#c-contado')) ?? NaN;
   if (!Number.isInteger(efectivoContado) || efectivoContado < 0) throw new Error('El efectivo contado debe ser un número entero.');
   const cerrada = await api('POST', `/api/caja/${cajaACerrar.id}/cerrar`, { efectivoContado, nota: $('#c-nota').value.trim() });
   await cargarCajas();
@@ -231,6 +234,20 @@ async function cargarReporte() {
   $('#exportar-detalle').href = `/api/reportes/exportar?tipo=detalle&${rango}`;
   $('#rep-total').textContent = cop(r.total);
   $('#rep-ventas').textContent = r.ventas;
+  // Comparación con el mismo número de días justo antes.
+  const ticket = r.ventas ? Math.round(r.total / r.ventas) : 0;
+  const ticketAnt = r.anterior.ventas ? Math.round(r.anterior.total / r.anterior.ventas) : 0;
+  const delta = (el, ahora, antes) => {
+    if (!antes) { el.textContent = 'Sin datos del período anterior'; el.className = 'delta'; return; }
+    const pct = Math.round(((ahora - antes) / antes) * 100);
+    el.textContent = `${pct > 0 ? '+' : ''}${pct} % frente al período anterior`;
+    el.className = `delta ${pct > 0 ? 'sube' : pct < 0 ? 'baja' : ''}`;
+  };
+  $('#rep-ticket').textContent = cop(ticket);
+  delta($('#rep-total-delta'), r.total, r.anterior.total);
+  delta($('#rep-ventas-delta'), r.ventas, r.anterior.ventas);
+  delta($('#rep-ticket-delta'), ticket, ticketAnt);
+  pintarTendencia(r);
   $('#rep-descuentos').textContent = cop(r.descuentos);
   $('#rep-anuladas').textContent = `${r.anuladas.ventas} · ${cop(r.anuladas.total)}`;
   // Barra por día relativa al mejor día; por método, a su parte del total.
@@ -245,6 +262,18 @@ async function cargarReporte() {
   $('#rep-productos').innerHTML = ranking(r.porProducto, (p) => `${esc(p.nombre)}<br><span class="tenue chico">${esc(p.categoria)}</span>`, (p) => p.cantidad);
   $('#rep-categorias').innerHTML = ranking(r.porCategoria, (c) => esc(c.categoria), (c) => c.cantidad);
   $('#rep-vendedores').innerHTML = ranking(r.porVendedor, (v) => esc(v.nombre), (v) => v.ventas);
+}
+
+/** Columnas por día de todo el rango (los días sin ventas quedan en cero). */
+function pintarTendencia(r) {
+  const porDia = new Map(r.porDia.map((d) => [d.dia, d]));
+  const dias = [];
+  for (let d = r.desde; d <= r.hasta && dias.length < 370; d = sumarDias(d, 1)) dias.push(porDia.get(d) ?? { dia: d, ventas: 0, total: 0 });
+  const tope = Math.max(1, ...dias.map((d) => d.total));
+  const mejor = dias.reduce((m, d) => (d.total > m.total ? d : m), dias[0]);
+  $('#rep-mejor').textContent = mejor && mejor.total ? `Mejor día: ${diaLargo(mejor.dia)} · ${cop(mejor.total)}` : '';
+  $('#rep-tendencia').setAttribute('aria-label', `Ventas por día del ${r.desde} al ${r.hasta}`);
+  $('#rep-tendencia').innerHTML = dias.map((d) => `<span class="col" title="${esc(diaLargo(d.dia))}: ${cop(d.total)} · ${d.ventas} ventas"><i style="height:${Math.max(d.total ? 4 : 0, Math.round((d.total / tope) * 100))}%"></i></span>`).join('');
 }
 
 /** Tabla ordenada de mayor a menor, con barra relativa al primero. */
@@ -275,7 +304,10 @@ $('#rangos').onclick = (e) => {
   rangoRapido(b.dataset.rango);
   cargarReporte().catch((err) => aviso(err.message, true));
 };
-$('#desde').onchange = $('#hasta').onchange = () => marcarRango(null);
+$('#desde').onchange = $('#hasta').onchange = () => {
+  marcarRango(null);
+  if ($('#desde').value && $('#hasta').value) cargarReporte().catch((err) => aviso(err.message, true));
+};
 $('#form-reporte').onsubmit = (e) => {
   e.preventDefault();
   cargarReporte().catch((err) => aviso(err.message, true));
@@ -283,7 +315,9 @@ $('#form-reporte').onsubmit = (e) => {
 
 // ---------- Ajustes ----------
 /** Oculta lo que el negocio no usa: estación de cocina y rol de cocina si no hay comandas. */
+let ajustesAdmin = null;
 function aplicarAjustes(a) {
+  ajustesAdmin = a;
   $('#lbl-estacion').hidden = !a.comandas;
   $('#u-rol option[value=COCINA]').hidden = !a.comandas;
 }
@@ -297,6 +331,7 @@ async function cargarAjustes() {
   $('#a-resena-url').value = a.resenaUrl ?? '';
   $('#a-resena-texto').value = a.resenaTexto;
   $('#a-noche').value = a.domicilioNocheDesde;
+  $('#a-descuento-max').value = a.descuentoMaxVendedor;
   for (const c of document.querySelectorAll('#a-metodos input')) c.checked = a.metodosPago.includes(c.value);
   $('#a-comandas').checked = a.comandas;
   aplicarAjustes(a);
@@ -304,13 +339,19 @@ async function cargarAjustes() {
   pintarPrevia();
 }
 $('#a-resena-url').oninput = pintarPrevia;
+$('#probar-enlace').onclick = () => {
+  const url = $('#a-resena-url').value.trim();
+  if (!/^https?:\/\//.test(url)) return aviso('Escribe primero un enlace que empiece por https://', true);
+  window.open(url, '_blank', 'noopener');
+};
 $('#a-resena-texto').oninput = pintarPrevia;
 $('#form-ajustes').onsubmit = async (e) => {
   e.preventDefault();
   try {
     await api('PUT', '/api/ajustes', { resenaUrl: $('#a-resena-url').value.trim(), resenaTexto: $('#a-resena-texto').value.trim(), domicilioNocheDesde: $('#a-noche').value,
       metodosPago: [...document.querySelectorAll('#a-metodos input:checked')].map((c) => c.value),
-      comandas: $('#a-comandas').checked });
+      comandas: $('#a-comandas').checked,
+      descuentoMaxVendedor: $('#a-descuento-max').value });
     $('#error-ajustes').hidden = true;
     aviso('Ajustes guardados');
     await cargarAjustes();
@@ -320,10 +361,12 @@ $('#form-ajustes').onsubmit = async (e) => {
   }
 };
 
+campoPesos($('#c-contado'));
+
 (async () => {
   yo = await iniciarSesionUi();
   rangoRapido('mes');
-  api('GET', '/api/ajustes').then(aplicarAjustes).catch(() => {});
+  api('GET', '/api/ajustes').then((a) => { aplicarAjustes(a); pintarProductos(); }).catch(() => {});
   const cargar = { productos: cargarProductos, inventario: cargarInventario, cajas: cargarCajas, usuarios: cargarUsuarios, reportes: cargarReporte, ajustes: cargarAjustes };
   iniciarPestanas((vista) => cargar[vista]().catch((err) => aviso(err.message, true)));
 })();

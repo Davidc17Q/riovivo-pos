@@ -22,7 +22,7 @@ ok((await caja('POST', '/api/login', { usuario: 'caja', clave: 'caja1234' })).s 
 // Las pruebas usan los tres métodos y la cocina: se habilitan aquí y al final se deja como estaba.
 const ajustesOriginales = (await admin('GET', '/api/ajustes')).d;
 const restaurarAjustes = () => admin('PUT', '/api/ajustes', { ...ajustesOriginales, resenaUrl: ajustesOriginales.resenaUrl ?? '' });
-await admin('PUT', '/api/ajustes', { ...ajustesOriginales, resenaUrl: ajustesOriginales.resenaUrl ?? '', metodosPago: ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA'], comandas: true });
+await admin('PUT', '/api/ajustes', { ...ajustesOriginales, resenaUrl: ajustesOriginales.resenaUrl ?? '', metodosPago: ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA'], comandas: true, descuentoMaxVendedor: 100 });
 ok((await caja('GET', '/admin')).loc === '/ventas', 'vendedor en /admin → vuelve a /ventas');
 const nu = 'e2e' + Date.now();
 const uOtro = (await admin('POST', '/api/usuarios', { usuario: nu, nombre: 'Vendedor E2E', clave: 'clave-e2e-123', rol: 'VENDEDOR' })).d;
@@ -33,7 +33,7 @@ const reporte = async () => (await admin('GET', `/api/reportes?desde=${hoy}&hast
 const actual = async (c) => (await c('GET', '/api/caja/actual')).d.caja;
 const deAdmin = async (id) => (await admin('GET', '/api/cajas')).d.find((c) => c.id === id);
 const stockDe = async (id) => (await admin('GET', '/api/productos?todos=1')).d.find((p) => p.id === id).stock;
-const vender = (c, items, metodoPago, descuento = 0) => c('POST', '/api/ventas', { items, descuento, metodoPago });
+const vender = (c, items, metodoPago, descuento = 0) => c('POST', '/api/ventas', { items, descuento, metodoPago, ...(descuento ? { motivoDescuento: 'Prueba E2E' } : {}) });
 
 // Estado limpio: si quedó una caja abierta, se cierra.
 for (const c of [caja, admin]) { const a = await actual(c); if (a) await c('POST', `/api/caja/${a.id}/cerrar`, { efectivoContado: 0 }); }
@@ -292,6 +292,17 @@ await admin('POST', `/api/cuentas/${acep.d.cuentaId}/cancelar`);
 
 await admin('PUT', `/api/usuarios/${uCocina.id}`, { activo: false });
 for (const p of [plato, bebida, servicio]) await admin('PUT', `/api/productos/${p.id}`, { ...p, activo: false });
+
+console.log('— Descuentos con motivo y tope por rol —');
+await admin('PUT', '/api/ajustes', { descuentoMaxVendedor: 10 });
+const unoM = [{ productoId: masaje.id, cantidad: 1 }];
+ok((await otro('POST', '/api/ventas', { items: unoM, metodoPago: 'EFECTIVO', descuento: 1000 })).s === 400, 'descuento sin motivo → 400');
+ok((await otro('POST', '/api/ventas', { items: unoM, metodoPago: 'EFECTIVO', descuento: Math.ceil(M * 0.2), motivoDescuento: 'Cortesía' })).s === 403, 'vendedor con descuento sobre el tope (10 %) → 403');
+const dOk = await otro('POST', '/api/ventas', { items: unoM, metodoPago: 'EFECTIVO', descuento: Math.floor(M * 0.1), motivoDescuento: 'Cliente frecuente' });
+ok(dOk.s === 201 && dOk.d.motivoDescuento === 'Cliente frecuente', 'vendedor dentro del tope, con motivo, queda registrado');
+await admin('POST', `/api/ventas/${dOk.d.id}/anular`, { motivo: 'Prueba de descuentos' });
+const rep2 = (await admin('GET', `/api/reportes?desde=${hoy}&hasta=${hoy}`)).d;
+ok(rep2.anterior && typeof rep2.anterior.total === 'number' && typeof rep2.anterior.ventas === 'number', 'reportes trae la comparación con el período anterior');
 
 console.log('— Ajustes del negocio: métodos de pago y cocina —');
 await admin('PUT', '/api/ajustes', { metodosPago: ['EFECTIVO', 'TRANSFERENCIA'], comandas: false });

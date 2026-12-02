@@ -36,7 +36,9 @@ export function leerPago(b: Record<string, unknown>) {
   const metodoSimple = pagosPedidos ? null : opcion(b.metodoPago, 'Método de pago', METODOS);
   const recibido = b.recibido === undefined || b.recibido === null || b.recibido === '' ? null : entero(b.recibido, 'Paga con', 0, TOTAL_MAXIMO);
   const descuento = entero(b.descuento ?? 0, 'Descuento', 0, TOTAL_MAXIMO);
-  return { pagosPedidos, metodoSimple, recibido, descuento };
+  const motivoDescuento = typeof b.motivoDescuento === 'string' && b.motivoDescuento.trim()
+    ? texto(b.motivoDescuento.trim(), 'Motivo del descuento', 3, 120) : null;
+  return { pagosPedidos, metodoSimple, recibido, descuento, motivoDescuento };
 }
 
 /** Productos pedidos → cantidad por producto (se suman los repetidos). */
@@ -55,8 +57,10 @@ export function leerItems(items: unknown): Map<number, number> {
 }
 
 /** Registra una venta dentro de una transacción: caja abierta, precios de la base, pagos e inventario. */
-export async function crearVenta(tx: Tx, usuarioId: number, cantidades: Map<number, number>, pago: Pago, referencia: string | null) {
-  const { pagosPedidos, metodoSimple, recibido, descuento } = pago;
+export async function crearVenta(
+  tx: Tx, usuarioId: number, cantidades: Map<number, number>, pago: Pago, referencia: string | null, rol: string,
+) {
+  const { pagosPedidos, metodoSimple, recibido, descuento, motivoDescuento } = pago;
   // Orden fijo de ids: dos cajas vendiendo lo mismo no se bloquean entre sí.
   const ids = [...cantidades.keys()].sort((a, c) => a - c);
   // Sin caja abierta no se vende. El bloqueo compartido deja vender a la vez,
@@ -80,6 +84,14 @@ export async function crearVenta(tx: Tx, usuarioId: number, cantidades: Map<numb
   });
   if (subtotal > TOTAL_MAXIMO) throw new ErrorHttp(400, 'El total supera el máximo permitido');
   if (descuento > subtotal) throw new ErrorHttp(400, 'El descuento no puede ser mayor que el subtotal');
+  // Todo descuento lleva motivo; por encima del tope (Ajustes) solo lo da un administrador.
+  if (descuento > 0 && !motivoDescuento) throw new ErrorHttp(400, 'Escribe el motivo del descuento');
+  if (descuento > 0 && rol !== 'ADMIN') {
+    const { descuentoMaxVendedor } = await leerAjustes();
+    if (descuento * 100 > subtotal * descuentoMaxVendedor) {
+      throw new ErrorHttp(403, `Los descuentos de más del ${descuentoMaxVendedor} % los hace un administrador`);
+    }
+  }
   const total = subtotal - descuento;
 
   // El reparto debe sumar exactamente el total que calcula el servidor.
@@ -103,7 +115,7 @@ export async function crearVenta(tx: Tx, usuarioId: number, cantidades: Map<numb
 
   const creada = await tx.venta.create({
     data: {
-      usuarioId, cajaId, subtotal, descuento, total, metodoPago, referencia, recibido, cambio,
+      usuarioId, cajaId, subtotal, descuento, motivoDescuento: descuento > 0 ? motivoDescuento : null, total, metodoPago, referencia, recibido, cambio,
       items: { create: lineas },
       pagos: { create: pagos },
     },
@@ -145,7 +157,7 @@ export async function rutasVentas(app: FastifyInstance) {
     const usuarioId = req.usuario!.id;
     // Venta, líneas y descuento de inventario: todo o nada.
     const venta = await prisma.$transaction(async (tx) => {
-      const v = await crearVenta(tx, usuarioId, cantidades, pago, referencia);
+      const v = await crearVenta(tx, usuarioId, cantidades, pago, referencia, req.usuario!.rol);
       await crearComandas(tx, { usuarioId, referencia, ventaId: v.id, cantidades });
       return v;
     });

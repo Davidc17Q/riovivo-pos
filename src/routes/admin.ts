@@ -179,7 +179,17 @@ export async function rutasAdmin(app: FastifyInstance) {
   });
 
   // ---------- Reportes ----------
-  app.get('/api/reportes', async (req) => calcularReporte(rangoReporte(req.query)));
+  app.get('/api/reportes', async (req) => {
+    const rango = rangoReporte(req.query);
+    // Mismo número de días justo antes, para comparar ("+12 % frente al período anterior").
+    const largo = rango.fin.getTime() - rango.inicio.getTime();
+    const previo = await prisma.venta.aggregate({
+      where: { estado: 'ACTIVA', creadaEn: { gte: new Date(rango.inicio.getTime() - largo), lt: rango.inicio } },
+      _sum: { total: true },
+      _count: true,
+    });
+    return { ...(await calcularReporte(rango)), anterior: { total: previo._sum.total ?? 0, ventas: previo._count } };
+  });
 
   // Exportación a CSV (Excel): "resumen" replica la pantalla; "detalle" trae una fila por
   // producto vendido, incluidas las anuladas, para que el contador pueda filtrar y cruzar.

@@ -13,6 +13,9 @@ let ventaEnTicket = null;
 
 const porId = (id) => productos.find((p) => p.id === id);
 
+// Campos de dinero con separador de miles: se registran antes que sus demás manejadores.
+for (const el of document.querySelectorAll('#recibido, [data-parte], #descuento, #base-inicial, #contado')) campoPesos(el);
+
 // Orden de las categorías en caja: primero el spa, luego la comida. Las demás, al final.
 const PRIORIDAD = ['Experiencias', 'Para dos', 'Catering', 'Restaurante', 'Asados y picadas', 'Heladería', 'Bebidas'];
 const rango = (c) => (PRIORIDAD.indexOf(c) + 1 || PRIORIDAD.length + 1);
@@ -51,6 +54,13 @@ const FIGURAS_PAGO = {
 // Sonido al confirmar: cada caja decide (se recuerda en este navegador).
 let sonidoVenta = true;
 try { sonidoVenta = localStorage.getItem('ventas.sonido') !== 'no'; } catch { /* sin almacenamiento */ }
+// El aviso de pedidos de mesa es aparte: silenciar la campanita no debe esconder un pedido.
+let sonidoPedidos = true;
+try { sonidoPedidos = localStorage.getItem('ventas.avisoPedidos') !== 'no'; } catch { /* sin almacenamiento */ }
+function pintarSonidoPedidos() {
+  $('#sonido-pedidos').setAttribute('aria-pressed', sonidoPedidos);
+  $('#texto-sonido-pedidos').textContent = sonidoPedidos ? 'Aviso con sonido' : 'Aviso sin sonido';
+}
 // Tres notas ascendentes (do-mi-sol), cortas y suaves, como una campanita de caja.
 const CAMPANITA = [[1047, 0, 0.2], [1319, 0.09, 0.2], [1568, 0.18, 0.34]];
 function pintarSonidoVenta() {
@@ -61,7 +71,6 @@ function pintarSonidoVenta() {
 
 /** Confirma la venta con un chulito verde que se dibuja; se va solo o con un toque. */
 function celebrar(v) {
-  if (sonidoVenta) tocar(CAMPANITA, 0.22);
   return new Promise((listo) => {
     const capa = document.createElement('div');
     capa.className = 'celebra';
@@ -115,7 +124,8 @@ function pintarProductos() {
   $('#productos').innerHTML = lista.length
     ? lista.map((p) => {
         const agotado = p.controlaStock && p.stock <= 0;
-        const nota = agotado ? 'Agotado' : p.controlaStock ? `Quedan ${p.stock}` : esc(p.categoria);
+        // La categoría ya la dicen el color y el chip: abajo solo va el stock cuando aplica.
+        const nota = agotado ? 'Agotado' : p.controlaStock ? `Quedan ${p.stock}` : '';
         const poco = p.controlaStock && p.stock <= 5 ? 'poco' : 'tenue';
         const cant = carrito.get(p.id);
         const est = estiloCategoria(p.categoria);
@@ -127,11 +137,13 @@ function pintarProductos() {
         </button>`;
       }).join('')
     : '<p class="vacio">No hay productos que coincidan.</p>';
+  pintarFrecuentes();
 }
 
 function cambiar(id, delta) {
   const p = porId(id);
   if (!p) return;
+  limpiarAvisosPanel();
   const nueva = (carrito.get(id) ?? 0) + delta;
   if (p.controlaStock && nueva > p.stock) return aviso(`Solo quedan ${p.stock} de ${p.nombre}`, true);
   if (cuentaActiva) return cambiarEnCuenta(id, Math.max(0, nueva));
@@ -144,7 +156,7 @@ function cambiar(id, delta) {
 function calcular() {
   let subtotal = 0;
   for (const [id, cant] of carrito) subtotal += porId(id).precio * cant;
-  const valor = Math.max(0, Number($('#descuento').value) || 0);
+  const valor = $('#bloque-descuento').hidden ? 0 : (leerPesos($('#descuento')) ?? 0);
   const descuento = $('#tipo-descuento').value === 'porcentaje'
     ? Math.round((subtotal * Math.min(valor, 100)) / 100)
     : Math.min(Math.round(valor), subtotal);
@@ -157,7 +169,7 @@ function textoPago(v) {
   return v.pagos.map((p) => `${METODOS[p.metodo]} ${cop(p.monto)}`).join(' + ');
 }
 
-const numero = (el) => (el.value === '' ? null : Math.max(0, Math.round(Number(el.value) || 0)));
+const numero = leerPesos;
 
 /** Cómo se paga el total: un método, o el reparto escrito. Incluye la parte en efectivo y el vuelto. */
 function estadoPago(total) {
@@ -175,7 +187,7 @@ function pintarPago(t) {
   $('#metodos').hidden = dividir;
   $('#reparto').hidden = !dividir;
   $('#dividir').setAttribute('aria-pressed', dividir);
-  $('#dividir').textContent = dividir ? 'Un solo método' : 'Dividir pago';
+  $('#dividir').textContent = dividir ? 'Pagar con un solo método' : 'Dividir pago';
   const est = $('#estado-pago');
   est.className = `estado-pago ${e.falta === 0 ? 'ok' : e.falta < 0 ? 'mal' : ''}`;
   est.textContent = !t.total ? '' : e.falta > 0 ? `Falta asignar ${cop(e.falta)}` : e.falta < 0 ? `Sobran ${cop(-e.falta)}: ajusta los valores` : 'Pago completo';
@@ -220,13 +232,18 @@ function pintarCarrito() {
   $('#sin-caja').hidden = Boolean(caja);
   const e = pintarPago(t);
   const pagoListo = (!dividir || e.falta === 0) && !(e.cambio !== null && e.cambio < 0);
-  $('#cobrar').disabled = carrito.size === 0 || !caja || !pagoListo;
-  $('#cobrar').textContent = !caja ? 'Abre la caja para cobrar'
+  // Sin caja el botón no se apaga: lleva a abrirla.
+  $('#cobrar').disabled = Boolean(caja) && (carrito.size === 0 || !pagoListo);
+  $('#cobrar').classList.toggle('abrir-caja', !caja);
+  $('#cobrar').textContent = !caja ? 'Abrir caja para cobrar'
     : !carrito.size ? 'Agrega productos para cobrar'
     : dividir && e.falta > 0 ? `Falta asignar ${cop(e.falta)}`
     : cuentaActiva ? `Cobrar cuenta ${cop(t.total)}`
     : `Cobrar ${cop(t.total)}`;
   $('#vaciar').hidden = carrito.size === 0 || Boolean(cuentaActiva);
+  const max = ajustes?.descuentoMaxVendedor ?? 10;
+  $('#tope-descuento').textContent = yo?.rol === 'ADMIN' ? '' : `Puedes dar hasta ${max} % sin administrador.`;
+  $('#tope-descuento').hidden = yo?.rol === 'ADMIN';
   $('#modo-cuenta').hidden = !cuentaActiva;
   $('#nombre-cuenta').textContent = cuentaActiva?.nombre ?? '';
   $('#titulo-venta').textContent = cuentaActiva ? 'Consumos' : 'Venta en curso';
@@ -234,17 +251,24 @@ function pintarCarrito() {
   // Cargar a cuenta no necesita caja abierta: solo se cobra con caja.
   $('#a-cuenta').hidden = Boolean(cuentaActiva) || carrito.size === 0;
   $('#cancelar-cuenta').hidden = !cuentaActiva || carrito.size > 0;
-  $('#barra-movil').hidden = carrito.size === 0;
+  $('#barra-movil').hidden = carrito.size === 0 || document.body.dataset.vista !== 'nueva';
   $('#movil-resumen').textContent = `${unidades} ${unidades === 1 ? 'ítem' : 'ítems'} · ${cop(t.total)}`;
   for (const b of document.querySelectorAll('#metodos button')) b.setAttribute('aria-pressed', b.dataset.metodo === metodo);
 }
 
 async function cobrar() {
+  if (!caja) return $('[data-vista=caja]').click();
   const t = calcular();
   const e = estadoPago(t.total);
+  if (t.descuento > 0 && !$('#motivo-descuento').value.trim()) {
+    mostrarErrorCobro('Escribe el motivo del descuento.');
+    return $('#motivo-descuento').focus();
+  }
+  limpiarAvisosPanel();
   $('#cobrar').disabled = true; // evita doble registro por doble toque
   const pago = {
     descuento: t.descuento,
+    ...(t.descuento > 0 ? { motivoDescuento: $('#motivo-descuento').value.trim() } : {}),
     ...(dividir ? { pagos: e.pagos } : { metodoPago: metodo }),
     ...(e.recibido !== null ? { recibido: e.recibido } : {}),
   };
@@ -257,14 +281,61 @@ async function cobrar() {
           items: [...carrito].map(([productoId, cantidad]) => ({ productoId, cantidad })),
           referencia: $('#referencia').value.trim(),
         });
+    contarFrecuentes(venta);
     limpiarVenta();
-    await celebrar(venta);
-    mostrarTicket(venta);
+    if (sonidoVenta) tocar(CAMPANITA, 0.22);
+    // La animación grande solo cuando hay que entregar cambio; si no, una confirmación corta en el panel.
+    if (venta.cambio > 0) await celebrar(venta);
+    mostrarVentaLista(venta);
   } catch (err) {
-    aviso(err.message, true);
+    mostrarErrorCobro(err.message);
   }
   // Se refresca también la caja: pudo cerrarla un administrador mientras tanto.
   await Promise.all([cargarProductos(), cargarCaja(), cargarCuentas()]).catch(() => {});
+}
+
+function mostrarErrorCobro(texto) {
+  $('#error-cobro').textContent = texto;
+  $('#error-cobro').hidden = false;
+}
+let relojVentaLista;
+/** Confirmación que se queda unos segundos en el panel, con el ticket como opción. */
+function mostrarVentaLista(v) {
+  const el = $('#venta-lista');
+  el.innerHTML = `<span><b>Venta N.º ${v.id} registrada</b> · ${cop(v.total)} · ${esc(textoPago(v))}</span>
+    <span class="acciones"><button type="button" class="texto-btn" data-ticket="ver">Ver ticket</button><button type="button" class="texto-btn" data-ticket="imprimir">Imprimir</button></span>`;
+  el.hidden = false;
+  el.onclick = (e) => {
+    const b = e.target.closest('[data-ticket]');
+    if (!b) return;
+    mostrarTicket(v);
+    if (b.dataset.ticket === 'imprimir') requestAnimationFrame(() => window.print());
+  };
+  clearTimeout(relojVentaLista);
+  relojVentaLista = setTimeout(() => { el.hidden = true; }, 12000);
+}
+function limpiarAvisosPanel() {
+  $('#error-cobro').hidden = true;
+  $('#venta-lista').hidden = true;
+}
+
+// ---------- Productos frecuentes (se recuerdan en este equipo) ----------
+let frecuentes = {};
+try { frecuentes = JSON.parse(localStorage.getItem('ventas.frecuentes') || '{}'); } catch { frecuentes = {}; }
+function contarFrecuentes(v) {
+  for (const i of v.items ?? []) frecuentes[i.productoId] = (frecuentes[i.productoId] ?? 0) + i.cantidad;
+  try { localStorage.setItem('ventas.frecuentes', JSON.stringify(frecuentes)); } catch { /* sin almacenamiento */ }
+}
+function pintarFrecuentes() {
+  const top = Object.entries(frecuentes)
+    .map(([id, n]) => [porId(Number(id)), n])
+    .filter(([p]) => p && !(p.controlaStock && p.stock <= 0))
+    .sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const visible = top.length > 0 && categoria === 'Todas' && !$('#buscar').value.trim();
+  $('#frecuentes').hidden = !visible;
+  if (!visible) return;
+  $('#lista-frecuentes').innerHTML = top
+    .map(([p]) => `<button type="button" data-id="${p.id}" style="--cat:${estiloCategoria(p.categoria).tono}">${esc(p.nombre)} <span>${cop(p.precio)}</span></button>`).join('');
 }
 
 // ---------- Cuentas abiertas ----------
@@ -311,7 +382,7 @@ async function cargarCuentas() {
         <b class="valor">${cop(c.total)}</b>
         <span class="tenue chico">${c.unidades} ${c.unidades === 1 ? 'consumo' : 'consumos'} · desde ${hora(c.abiertaEn)} · ${esc(c.abiertaPor.nombre)}</span>
       </button>`).join('')
-    : '<p class="vacio">No hay cuentas abiertas. Abre una para la cabaña, mesa o cliente que pagará al final.</p>';
+    : '<p class="vacio">No hay cuentas abiertas. Abre una para la habitación, mesa o cliente que pagará al final.</p>';
 }
 
 async function abrirCuenta(c) {
@@ -352,8 +423,11 @@ function limpiarVenta() {
   carrito.clear();
   cuentaActiva = null;
   dividir = false;
-  for (const id of ['#descuento', '#referencia', '#recibido']) $(id).value = '';
+  for (const id of ['#descuento', '#referencia', '#recibido', '#motivo-descuento']) $(id).value = '';
   for (const el of document.querySelectorAll('[data-parte]')) el.value = '';
+  $('#bloque-descuento').hidden = true;
+  $('#agregar-descuento').hidden = false;
+  limpiarAvisosPanel();
   pintarProductos();
   pintarCarrito();
 }
@@ -385,16 +459,17 @@ async function cargarVistaCaja() {
     }
   }
   $('#titulo-cajas').textContent = yo.rol === 'ADMIN' ? 'Cajas recientes (todas)' : 'Mis cajas';
+  $('#vista-caja thead th:last-child').textContent = yo.rol === 'ADMIN' ? 'Diferencia' : 'Estado';
   $('#tabla-cajas').innerHTML = filasCajas(cajas);
 }
 
 function pintarDiferencia() {
   const el = $('#diferencia-viva');
-  const valor = $('#contado').value;
+  const valor = leerPesos($('#contado'));
   if (caja?.cuadre.ciego) return;
   el.className = 'tenue';
-  if (valor === '' || !caja) return (el.textContent = 'Escribe lo que contaste para ver la diferencia.');
-  const dif = Number(valor) - caja.cuadre.efectivoEsperado;
+  if (valor === null || !caja) return (el.textContent = 'Escribe lo que contaste para ver la diferencia.');
+  const dif = valor - caja.cuadre.efectivoEsperado;
   el.textContent = `Esperado ${cop(caja.cuadre.efectivoEsperado)} · ${textoDiferencia(dif)}`;
   if (dif < 0) el.className = 'falta';
 }
@@ -408,7 +483,7 @@ function mostrarCuadre(c) {
 
 $('#form-abrir').onsubmit = async (e) => {
   e.preventDefault();
-  const baseInicial = Number($('#base-inicial').value);
+  const baseInicial = leerPesos($('#base-inicial')) ?? NaN;
   if (!Number.isInteger(baseInicial) || baseInicial < 0) return aviso('La base debe ser un número entero, sin decimales.', true);
   try {
     await api('POST', '/api/caja/abrir', { baseInicial });
@@ -422,7 +497,7 @@ $('#form-abrir').onsubmit = async (e) => {
 $('#contado').oninput = pintarDiferencia;
 $('#form-cerrar').onsubmit = async (e) => {
   e.preventDefault();
-  const efectivoContado = Number($('#contado').value);
+  const efectivoContado = leerPesos($('#contado')) ?? NaN;
   if (!Number.isInteger(efectivoContado) || efectivoContado < 0) return aviso('El efectivo contado debe ser un número entero.', true);
   if (!(await confirmar(`¿Cerrar la caja con ${cop(efectivoContado)} contados? Después no podrás registrar ventas hasta abrir otra.`, 'Cerrar caja'))) return;
   try {
@@ -460,7 +535,7 @@ function mostrarTicket(v) {
     </table>
     <div class="totales">
       <div><span>Subtotal</span><span>${cop(v.subtotal)}</span></div>
-      ${v.descuento ? `<div><span>Descuento</span><span>− ${cop(v.descuento)}</span></div>` : ''}
+      ${v.descuento ? `<div><span>Descuento${v.motivoDescuento ? ` <span class="tenue chico">(${esc(v.motivoDescuento)})</span>` : ''}</span><span>− ${cop(v.descuento)}</span></div>` : ''}
       <div class="total"><span>Total</span><span>${cop(v.total)}</span></div>
       ${v.metodoPago === 'MIXTO' && v.pagos?.length
         ? v.pagos.map((p) => `<div><span>Pago ${METODOS[p.metodo].toLowerCase()}</span><span>${cop(p.monto)}</span></div>`).join('')
@@ -504,8 +579,13 @@ async function cargarHoy() {
   $('#hoy-cantidad').textContent = activas.length;
   // Total por método: es lo que se cuadra contra el cajón, el datáfono y el banco.
   for (const m of BASICOS) {
-    $(`#hoy-${m}`).textContent = cop(activas.flatMap(pagosDe).filter((p) => p.metodo === m).reduce((s, p) => s + p.monto, 0));
+    const monto = activas.flatMap(pagosDe).filter((p) => p.metodo === m).reduce((s, p) => s + p.monto, 0);
+    $(`#hoy-${m}`).textContent = cop(monto);
+    // Un método apagado hoy aparece si ese día tuvo ventas con él: así los totales cuadran.
+    $(`#hoy-${m}`).closest('.kpi').hidden = !habilitado(m) && monto === 0;
   }
+  const ultima = activas[0];
+  $('#hoy-ultima').textContent = ultima ? hora(ultima.creadaEn) : '—';
   pintarHoy();
 }
 
@@ -551,7 +631,59 @@ $('#categorias').onclick = (e) => {
   pintarCategorias();
   pintarProductos();
 };
-$('#buscar').oninput = pintarProductos;
+$('#buscar').oninput = () => { pintarProductos(); pintarFrecuentes(); };
+$('#lista-frecuentes').onclick = (e) => {
+  const b = e.target.closest('[data-id]');
+  if (b) cambiar(Number(b.dataset.id), 1);
+};
+// Enter agrega el primer producto de la búsqueda; Esc la limpia.
+$('#buscar').onkeydown = (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const primero = $('#productos .producto:not([disabled])');
+    if (primero) {
+      cambiar(Number(primero.dataset.id), 1);
+      $('#buscar').value = '';
+      pintarProductos();
+      pintarFrecuentes();
+    }
+  } else if (e.key === 'Escape') {
+    $('#buscar').value = '';
+    pintarProductos();
+    pintarFrecuentes();
+  }
+};
+// Atajos de la caja (computador): "/" busca, Ctrl+Enter cobra.
+document.addEventListener('keydown', (e) => {
+  if (document.body.dataset.vista !== 'nueva' || document.querySelector('dialog[open]')) return;
+  const escribiendo = e.target.matches('input, select, textarea');
+  if (e.key === '/' && !escribiendo) {
+    e.preventDefault();
+    $('#buscar').focus();
+  } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    if (!$('#cobrar').disabled) cobrar();
+  }
+});
+$('#agregar-descuento').onclick = () => {
+  $('#bloque-descuento').hidden = false;
+  $('#agregar-descuento').hidden = true;
+  $('#descuento').focus();
+};
+$('#quitar-descuento').onclick = () => {
+  $('#descuento').value = '';
+  $('#motivo-descuento').value = '';
+  $('#bloque-descuento').hidden = true;
+  $('#agregar-descuento').hidden = false;
+  pintarCarrito();
+};
+$('#sonido-pedidos').onclick = () => {
+  sonidoPedidos = !sonidoPedidos;
+  try { localStorage.setItem('ventas.avisoPedidos', sonidoPedidos ? 'si' : 'no'); } catch { /* sin almacenamiento */ }
+  pintarSonidoPedidos();
+  if (sonidoPedidos) tocar(TIMBRE, 0.25);
+};
+$('#banda-pedidos').onclick = () => $('[data-vista=pedidos]').click();
 $('#productos').onclick = (e) => {
   const b = e.target.closest('.producto');
   if (b) cambiar(Number(b.dataset.id), 1);
@@ -630,7 +762,7 @@ $('#dividir').onclick = () => {
   dividir = !dividir;
   // Al dividir se parte del método elegido con todo el total; el cajero ajusta desde ahí.
   for (const el of document.querySelectorAll('[data-parte]')) el.value = '';
-  if (dividir && carrito.size) $(`[data-parte=${metodo}]`).value = calcular().total;
+  if (dividir && carrito.size) ponerPesos($(`[data-parte=${metodo}]`), calcular().total);
   $('#recibido').value = '';
   pintarCarrito();
   if (dividir) $(`[data-parte=${metodo}]`).select();
@@ -640,14 +772,14 @@ $('#reparto').onclick = (e) => {
   const b = e.target.closest('[data-resto]');
   if (!b) return;
   const el = $(`[data-parte=${b.dataset.resto}]`);
-  el.value = (numero(el) ?? 0) + Math.max(0, estadoPago(calcular().total).falta);
+  ponerPesos(el, (numero(el) ?? 0) + Math.max(0, estadoPago(calcular().total).falta));
   pintarCarrito();
 };
 $('#recibido').oninput = pintarCarrito;
 $('#billetes').onclick = (e) => {
   const b = e.target.closest('[data-billete]');
   if (!b || b.disabled) return;
-  $('#recibido').value = b.dataset.billete === 'exacto' ? estadoPago(calcular().total).enEfectivo : b.dataset.billete;
+  ponerPesos($('#recibido'), b.dataset.billete === 'exacto' ? estadoPago(calcular().total).enEfectivo : Number(b.dataset.billete));
   pintarCarrito();
 };
 $('#metodos').onclick = (e) => {
@@ -657,7 +789,19 @@ $('#metodos').onclick = (e) => {
   pintarCarrito();
 };
 $('#cobrar').onclick = cobrar;
-$('#vaciar').onclick = limpiarVenta;
+$('#vaciar').onclick = () => {
+  const antes = { items: [...carrito], referencia: $('#referencia').value };
+  limpiarVenta();
+  aviso('Venta vaciada', false, {
+    texto: 'Deshacer',
+    fn: () => {
+      for (const [id, cant] of antes.items) if (porId(id)) carrito.set(id, cant);
+      $('#referencia').value = antes.referencia;
+      pintarProductos();
+      pintarCarrito();
+    },
+  });
+};
 $('#barra-movil').onclick = () => $('.carrito').scrollIntoView({ behavior: 'smooth' });
 $('#recargar').onclick = () => cargarHoy().catch((err) => aviso(err.message, true));
 function abrirFila(e) {
@@ -719,7 +863,16 @@ function pintarPedidos() {
   const atendidos = pedidos.filter((p) => p.estado !== 'PENDIENTE').reverse();
   $('#n-pedidos').hidden = pendientes.length === 0;
   $('#n-pedidos').textContent = pendientes.length;
-  if ($('#vista-pedidos').hidden) return;
+  // La banda se queda mientras haya pedidos sin atender y no se esté mirando la pestaña.
+  const enPedidos = !$('#vista-pedidos').hidden;
+  $('#banda-pedidos').hidden = enPedidos || pendientes.length === 0;
+  if (pendientes.length) {
+    const mesas = [...new Set(pendientes.map((p) => (/^\d+$/.test(p.mesa) ? `Mesa ${p.mesa}` : p.mesa)))];
+    $('#banda-texto').textContent = pendientes.length === 1
+      ? `Nuevo pedido de ${mesas[0]} esperando respuesta`
+      : `${pendientes.length} pedidos esperando respuesta (${mesas.join(', ')})`;
+  }
+  if (!enPedidos) return;
   $('#lista-pedidos').innerHTML = pendientes.length
     ? pendientes.map((p) => {
         let total = 0;
@@ -771,18 +924,18 @@ async function vigilarPedidos() {
       const nuevos = pendientes.filter((p) => !pendientesVistos.has(p.id));
       if (nuevos.length) {
         const nombres = nuevos.map((p) => (/^\d+$/.test(p.mesa) ? `Mesa ${p.mesa}` : p.mesa));
-        if (sonidoVenta) {
+        if (sonidoPedidos) {
           tocar(TIMBRE, 0.25);
           setTimeout(() => (nuevos.length === 1
             ? anunciar([`pedido-${claveVoz(nombres[0])}`, 'nuevo-pedido'], `Nuevo pedido, ${nombres[0]}`)
             : anunciar(['pedidos-nuevos'], `${nuevos.length} pedidos nuevos`)), 750);
         }
-        aviso(`Nuevo pedido: ${nombres.join(', ')}`);
       }
     }
     pendientesVistos = new Set(pendientes.map((p) => p.id));
-    // No se repinta mientras alguien elige un producto en una lista.
+    // No se repinta mientras alguien elige un producto en una lista (la banda sí se actualiza).
     if (!document.activeElement?.matches('#lista-pedidos select')) pintarPedidos();
+    else $('#banda-pedidos').hidden = !$('#vista-pedidos').hidden || pendientes.length === 0;
   } catch { /* sin conexión: se reintenta */ }
 }
 
@@ -817,7 +970,7 @@ $('#lista-pedidos').onclick = async (e) => {
         domicilios: (p.domicilios ?? []).filter((_, i) => !sinDomicilio.has(`${p.id}:${i}`)).map((d) => d.productoId),
       });
       for (const l of p.lineas) eleccion.delete(l.id);
-      if (sonidoVenta) tocar(CAMPANITA, 0.18);
+      if (sonidoPedidos) tocar(CAMPANITA, 0.18);
       aviso(`Cargado a ${r.cuenta}`);
       cargarCuentas().catch(() => {});
     }
@@ -870,6 +1023,7 @@ async function vigilarComandas() {
   await Promise.all([cargarCaja(), cargarCuentas(), api('GET', '/api/ajustes').then((a) => { ajustes = a; }).catch(() => {})]);
   $('#ir-admin').hidden = yo.rol !== 'ADMIN';
   pintarSonidoVenta();
+  pintarSonidoPedidos();
   aplicarAjustes();
   // Pantalla de cocina: solo si el negocio la usa.
   if (ajustes?.comandas !== false) {
@@ -879,7 +1033,9 @@ async function vigilarComandas() {
   vigilarPedidos();
   setInterval(vigilarPedidos, 8000);
   iniciarPestanas((vista) => {
-    const cargar = { nueva: () => Promise.all([cargarProductos(), cargarCaja()]), pedidos: async () => { if (!productos.length) await cargarProductos(); pintarPedidos(); await vigilarPedidos(); }, cuentas: cargarCuentas, hoy: cargarHoy, caja: cargarVistaCaja };
+    pintarCarrito();
+    if (pedidos.length) pintarPedidos();
+    const cargar = { nueva: () => Promise.all([cargarProductos(), cargarCaja()]).then(pintarFrecuentes), pedidos: async () => { if (!productos.length) await cargarProductos(); pintarPedidos(); await vigilarPedidos(); }, cuentas: cargarCuentas, hoy: cargarHoy, caja: cargarVistaCaja };
     cargar[vista]().catch((err) => aviso(err.message, true));
   });
 })();
