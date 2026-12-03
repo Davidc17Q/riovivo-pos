@@ -399,7 +399,7 @@ tr.anulada .pago-pill { text-decoration: none; }
 .sonido-venta[aria-pressed=true] .mudo, .sonido-venta[aria-pressed=false] .ondas { display: none; }
 
 /* ---------- Pedidos de las mesas ---------- */
-.pedidos { display: grid; gap: 14px; max-width: 900px; }
+.pedidos { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 560px), 1fr)); align-items: start; }
 .pedidos .vacio { padding: 30px 10px; border: 2px dashed var(--borde); border-radius: 14px; }
 .pedido { display: grid; gap: 10px; padding: 16px 18px; border-radius: 16px; background: linear-gradient(180deg, #fdf3ee, #fff 64px); box-shadow: var(--sombra); border: 1px solid #f0d6cb; }
 .pedido header { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
@@ -505,6 +505,12 @@ input[type=time] { min-height: 44px; padding: 0 12px; border: 1px solid var(--bo
 .tendencia i { display: block; width: 100%; border-radius: 4px 4px 0 0; background: linear-gradient(180deg, var(--agua), var(--verde)); }
 .tendencia .col:hover i { background: var(--tinta); }
 .borrar-producto { margin-right: auto; }
+
+/* La caja usa todo el ancho de la pantalla: en monitores grandes caben más productos por fila. */
+main { max-width: none; }
+@media (min-width: 1600px) {
+  .venta { grid-template-columns: minmax(0, 1fr) 420px; }
+}
 
 /* Login */
 .login .panel { padding: 28px; border-radius: 20px; }
