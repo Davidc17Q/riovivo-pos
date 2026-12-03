@@ -289,9 +289,11 @@ async function cobrar() {
     contarFrecuentes(venta);
     limpiarVenta();
     if (sonidoVenta) tocar(CAMPANITA, 0.22);
-    // La animación grande solo cuando hay que entregar cambio; si no, una confirmación corta en el panel.
-    if (venta.cambio > 0) await celebrar(venta);
+    // Confirmación animada y luego el ticket, como en cada venta. La franja del panel queda
+    // de respaldo para volver a ver o imprimir el ticket después de cerrarlo.
+    await celebrar(venta);
     mostrarVentaLista(venta);
+    mostrarTicket(venta);
   } catch (err) {
     mostrarErrorCobro(err.message);
   }
