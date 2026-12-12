@@ -976,6 +976,14 @@ const eleccion = new Map(); // líneaId → productoId elegido por recepción (s
 const sinDomicilio = new Set(); // "pedido:índice" de los domicilios que recepción desmarcó
 const cuentaPedido = new Map(); // pedidoId → id de cuenta abierta elegida, o "nueva"
 const sinTildes = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+/** "hace 5 min", "hace 2 h", "hace 3 días". */
+function haceCuanto(fecha) {
+  const min = Math.max(0, Math.floor((Date.now() - new Date(fecha)) / 60000));
+  if (min < 60) return `hace ${min} min`;
+  if (min < 48 * 60) return `hace ${Math.floor(min / 60)} h`;
+  return `hace ${Math.floor(min / 1440)} días`;
+}
+
 /** Quién pidió: el nombre (pedidos nuevos) o la mesa (pedidos anteriores). */
 const quienPide = (p) => p.cliente ?? (/^\d+$/.test(p.mesa ?? '') ? `Mesa ${p.mesa}` : p.mesa ?? 'Sin nombre');
 /** Cuenta propuesta: la elegida, o una abierta con el mismo nombre, o una nueva. */
@@ -1036,7 +1044,7 @@ function pintarPedidos() {
         const opciones = `<option value="nueva" ${destino ? '' : 'selected'}>Cuenta nueva: ${esc(quien)}</option>`
           + cuentas.map((c) => `<option value="${c.id}" ${destino?.id === c.id ? 'selected' : ''}>${esc(c.nombre)} · ${cop(c.total)}</option>`).join('');
         return `<article class="pedido" data-pedido="${p.id}">
-          <header><span><b>${esc(quien)}</b>${p.cliente && p.mesa ? `<span class="donde"> · ${esc(p.mesa)}</span>` : ''}</span><span class="tenue">${hora(p.creadoEn)} · hace ${Math.max(0, Math.floor((Date.now() - new Date(p.creadoEn)) / 60000))} min</span></header>
+          <header><span><b>${esc(quien)}</b>${p.cliente && p.mesa ? `<span class="donde"> · ${esc(p.mesa)}</span>` : ''}</span><span class="tenue">${hora(p.creadoEn)} · ${haceCuanto(p.creadoEn)}</span></header>
           ${p.nota ? `<p class="nota-pedido">“${esc(p.nota)}”</p>` : ''}
           ${lineas}
           ${domicilios ? `<div class="domicilios"><span class="tenue chico">Domicilio (lo paga el cliente; desmarca si no aplica)</span>${domicilios}</div>` : ''}
