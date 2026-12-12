@@ -56,9 +56,12 @@ export function leerItems(items: unknown): Map<number, number> {
   return cantidades;
 }
 
-/** Registra una venta dentro de una transacción: caja abierta, precios de la base, pagos e inventario. */
+/**
+ * Registra una venta dentro de una transacción: caja abierta, precios de la base, pagos e inventario.
+ * `abonado` es lo que la cuenta ya tenía pagado con abonos: solo se cobra el resto.
+ */
 export async function crearVenta(
-  tx: Tx, usuarioId: number, cantidades: Map<number, number>, pago: Pago, referencia: string | null, rol: string,
+  tx: Tx, usuarioId: number, cantidades: Map<number, number>, pago: Pago, referencia: string | null, rol: string, abonado = 0,
 ) {
   const { pagosPedidos, metodoSimple, recibido, descuento, motivoDescuento } = pago;
   // Orden fijo de ids: dos cajas vendiendo lo mismo no se bloquean entre sí.
@@ -93,12 +96,16 @@ export async function crearVenta(
     }
   }
   const total = subtotal - descuento;
+  if (abonado > total) {
+    throw new ErrorHttp(409, 'Los abonos superan el total de la cuenta. Agrega los consumos que faltan o pide a un administrador que anule un abono.');
+  }
+  const porCobrar = total - abonado;
 
-  // El reparto debe sumar exactamente el total que calcula el servidor.
-  const pagos = pagosPedidos ?? (total > 0 ? [{ metodo: metodoSimple!, monto: total }] : []);
+  // El reparto debe sumar exactamente lo que falta por cobrar según el servidor.
+  const pagos = pagosPedidos ?? (porCobrar > 0 ? [{ metodo: metodoSimple!, monto: porCobrar }] : []);
   const pagado = pagos.reduce((s, p) => s + p.monto, 0);
-  if (pagado !== total) {
-    throw new ErrorHttp(400, pagado < total ? `Falta por pagar ${total - pagado} pesos` : 'Los pagos superan el total de la venta');
+  if (pagado !== porCobrar) {
+    throw new ErrorHttp(400, pagado < porCobrar ? `Falta por pagar ${porCobrar - pagado} pesos` : 'Los pagos superan el total de la venta');
   }
   // Solo los métodos que el negocio tiene habilitados (Ajustes).
   const { metodosPago } = await leerAjustes();
@@ -106,7 +113,10 @@ export async function crearVenta(
   if ([...pagos.map((p) => p.metodo), ...(metodoSuelto ? [metodoSuelto] : [])].some((m) => !(metodosPago as string[]).includes(m))) {
     throw new ErrorHttp(400, 'Ese método de pago no está habilitado en este negocio');
   }
-  const metodoPago = pagos.length > 1 ? 'MIXTO' : (pagos[0]?.metodo ?? metodoSimple ?? 'EFECTIVO');
+  // Lo abonado queda como un pago más de la venta (método ABONO), para que el ticket y los
+  // reportes cuadren con el total; la caja no lo vuelve a contar.
+  const todos: { metodo: 'EFECTIVO' | 'TARJETA' | 'TRANSFERENCIA' | 'ABONO'; monto: number }[] = abonado > 0 ? [...pagos, { metodo: 'ABONO', monto: abonado }] : pagos;
+  const metodoPago = todos.length > 1 ? 'MIXTO' : (todos[0]?.metodo ?? metodoSimple ?? 'EFECTIVO');
   // Vuelto: solo aplica a la parte en efectivo.
   const enEfectivo = pagos.find((p) => p.metodo === 'EFECTIVO')?.monto ?? 0;
   if (recibido !== null && enEfectivo === 0) throw new ErrorHttp(400, '"Paga con" solo aplica a pagos en efectivo');
@@ -117,7 +127,7 @@ export async function crearVenta(
     data: {
       usuarioId, cajaId, subtotal, descuento, motivoDescuento: descuento > 0 ? motivoDescuento : null, total, metodoPago, referencia, recibido, cambio,
       items: { create: lineas },
-      pagos: { create: pagos },
+      pagos: { create: todos },
     },
     include: conDetalle,
   });

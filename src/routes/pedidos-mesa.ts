@@ -1,6 +1,6 @@
-// Pedidos desde la mesa: el cliente toca la tarjeta NFCloud, arma su pedido en la carta
-// (riovivospa.netlify.app/?mesa=N) y la carta lo envía aquí. Recepción lo revisa y, al
-// aceptarlo, se carga a la cuenta de la mesa (y sale la comanda). Nada se cobra solo.
+// Pedidos desde la carta: el cliente toca su tarjeta NFCloud, arma el pedido en la carta
+// (riovivospa.netlify.app), escribe su nombre y la carta lo manda por WhatsApp y también aquí.
+// Recepción lo revisa y, al aceptarlo, se carga a la cuenta de esa persona. Nada se cobra solo.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../db';
@@ -14,7 +14,8 @@ type Tx = Prisma.TransactionClient;
 const ORIGENES = (process.env.CARTA_ORIGENES ?? 'https://riovivospa.netlify.app')
   .split(',').map((o) => o.trim()).filter(Boolean);
 const VENTANA_MS = 10 * 60 * 1000;
-const POR_IP = 6; // pedidos por dispositivo cada 10 minutos
+// Por IP y no por persona: en el wifi del spa todos los huéspedes salen con la misma IP.
+const POR_IP = 20; // pedidos por IP cada 10 minutos
 const PENDIENTES_MAXIMO = 40; // tope de pedidos sin atender (evita que alguien llene la bandeja)
 
 const enviados = new Map<string, number[]>();
@@ -65,6 +66,18 @@ function sugerir(grupo: string, nombre: string, precio: number, productos: Produ
 
 /** Nombre de la cuenta para una mesa: "5" → "Mesa 5"; "Cabaña 2" queda igual. */
 const cuentaDeMesa = (mesa: string) => (/^\d+$/.test(mesa) ? `Mesa ${mesa}` : mesa);
+/** Cuenta sugerida: el nombre de quien pidió; los pedidos anteriores (solo mesa), la mesa. */
+const cuentaDelPedido = (p: { cliente: string | null; mesa: string | null }) => p.cliente ?? cuentaDeMesa(p.mesa ?? 'Sin nombre');
+
+/** La carta puede enviar el pedido como texto plano (sendBeacon, sin preflight). */
+function cuerpo(body: unknown) {
+  if (typeof body !== 'string') return objeto(body);
+  try {
+    return objeto(JSON.parse(body));
+  } catch {
+    throw new ErrorHttp(400, 'Datos inválidos');
+  }
+}
 
 const conLineas = { lineas: { orderBy: { id: 'asc' } } } as const;
 
@@ -126,9 +139,13 @@ export async function rutasPedidosMesa(app: FastifyInstance) {
 
   app.post('/api/publico/pedidos', async (req, reply) => {
     cors(req, reply);
-    const b = objeto(req.body);
-    const mesa = texto(typeof b.mesa === 'string' ? b.mesa.trim() : b.mesa, 'Mesa', 1, 40);
-    const nota = typeof b.nota === 'string' && b.nota.trim() ? texto(b.nota.trim(), 'Nota', 1, 200) : null;
+    const b = cuerpo(req.body);
+    const opcional = (v: unknown, campo: string, max: number) => (typeof v === 'string' && v.trim() ? texto(v.trim(), campo, 1, max) : null);
+    // Nombre de quien pide; "mesa" queda como dónde está (opcional). Las cartas viejas solo mandan mesa.
+    const cliente = opcional(b.cliente, 'Nombre', 40);
+    const mesa = opcional(b.ubicacion, 'Dónde estás', 40) ?? opcional(b.mesa, 'Mesa', 40);
+    if (!cliente && !mesa) throw new ErrorHttp(400, 'Escribe tu nombre para saber a quién llevarle el pedido');
+    const nota = opcional(b.nota, 'Indicaciones', 200);
     if (!Array.isArray(b.items) || b.items.length === 0 || b.items.length > 40) throw new ErrorHttp(400, 'El pedido debe tener entre 1 y 40 productos');
     const lineas = b.items.map((crudo) => {
       const it = objeto(crudo);
@@ -144,7 +161,7 @@ export async function rutasPedidosMesa(app: FastifyInstance) {
     if ((await prisma.pedidoMesa.count({ where: { estado: 'PENDIENTE' } })) >= PENDIENTES_MAXIMO) {
       throw new ErrorHttp(429, 'Recepción tiene muchos pedidos por atender. Escríbenos por WhatsApp.');
     }
-    const p = await prisma.pedidoMesa.create({ data: { mesa, nota, lineas: { create: lineas } } });
+    const p = await prisma.pedidoMesa.create({ data: { cliente, mesa, nota, lineas: { create: lineas } } });
     return reply.code(201).send({ id: p.id });
   });
 
@@ -172,6 +189,9 @@ export async function rutasPedidosMesa(app: FastifyInstance) {
     // Domicilios que recepción dejó marcados (cada uno es un producto "Domicilio …").
     const domicilios = Array.isArray(b.domicilios) ? b.domicilios.map((d) => entero(d, 'Domicilio', 1, 999_999_999)) : [];
     if (domicilios.length > 10) throw new ErrorHttp(400, 'Demasiados domicilios');
+    // A qué cuenta va: una abierta que eligió recepción, o una con el nombre indicado (nueva si no existe).
+    const cuentaId = b.cuentaId === undefined || b.cuentaId === null ? null : entero(b.cuentaId, 'Cuenta', 1, 999_999_999);
+    const cuentaNombre = typeof b.cuentaNombre === 'string' && b.cuentaNombre.trim() ? texto(b.cuentaNombre.trim(), 'Nombre de la cuenta', 1, 60) : null;
     const usuarioId = req.usuario!.id;
     return prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "PedidoMesa" WHERE id = ${id} FOR UPDATE`;
@@ -194,7 +214,14 @@ export async function rutasPedidosMesa(app: FastifyInstance) {
           cantidades.set(d, (cantidades.get(d) ?? 0) + 1);
         }
       }
-      const cuenta = await cuentaAbiertaONueva(tx, cuentaDeMesa(pedido.mesa), usuarioId);
+      let cuenta;
+      if (cuentaId) {
+        await tx.$queryRaw`SELECT id FROM "Cuenta" WHERE id = ${cuentaId} FOR UPDATE`;
+        cuenta = await tx.cuenta.findUnique({ where: { id: cuentaId } });
+        if (!cuenta || cuenta.estado !== 'ABIERTA') throw new ErrorHttp(409, 'Esa cuenta ya no está abierta. Elige otra.');
+      } else {
+        cuenta = await cuentaAbiertaONueva(tx, cuentaNombre ?? cuentaDelPedido(pedido), usuarioId);
+      }
       await cargar(tx, cuenta, usuarioId, cantidades); // valida disponibilidad y manda comandas
       await tx.pedidoMesa.update({ where: { id }, data: { estado: 'ACEPTADO', atendidoEn: new Date(), atendidoPorId: usuarioId, cuentaId: cuenta.id } });
       return { ok: true, cuentaId: cuenta.id, cuenta: cuenta.nombre };

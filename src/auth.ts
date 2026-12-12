@@ -15,6 +15,7 @@ export interface UsuarioSesion {
   usuario: string;
   nombre: string;
   rol: Rol;
+  puedeAbonar: boolean;
 }
 
 declare module 'fastify' {
@@ -32,7 +33,7 @@ export async function usuarioDeSesion(req: FastifyRequest): Promise<UsuarioSesio
   if (!id || !expira || Date.now() > expira) return null;
   const u = await prisma.usuario.findUnique({ where: { id } });
   if (!u || !u.activo) return null;
-  return { id: u.id, usuario: u.usuario, nombre: u.nombre, rol: u.rol };
+  return { id: u.id, usuario: u.usuario, nombre: u.nombre, rol: u.rol, puedeAbonar: u.rol === 'ADMIN' || u.puedeAbonar };
 }
 
 export async function soloAdmin(req: FastifyRequest, reply: FastifyReply) {

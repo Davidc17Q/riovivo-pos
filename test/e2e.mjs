@@ -312,6 +312,73 @@ ok((await admin('PUT', '/api/ajustes', { metodosPago: [] })).s === 400, 'no se p
 const sinCocina = await vender(otro, [{ productoId: masaje.id, cantidad: 1 }], 'TRANSFERENCIA');
 ok(sinCocina.s === 201 && !(await otro('GET', '/api/comandas?estacion=TODAS')).d.some((c) => c.ventaId === sinCocina.d.id), 'sin cocina propia no se generan comandas');
 await admin('POST', `/api/ventas/${sinCocina.d.id}/anular`, { motivo: 'Prueba de ajustes' });
+
+console.log('— Pedidos por nombre (carta → WhatsApp y POS) —');
+const nombreP = 'Laura E2E ' + nu.slice(-5);
+const lin = { restaurante: 'Delicias Frías', grupo: 'Bebidas', nombre: 'Jugo natural', cantidad: 2, precio: 9000 };
+// La carta lo manda con sendBeacon (texto plano, sin preflight) mientras abre WhatsApp.
+const rTxt = await fetch(B + '/api/publico/pedidos', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+  body: JSON.stringify({ cliente: nombreP, ubicacion: 'Piscina', nota: 'sin hielo', items: [lin] }) });
+const pTxt = await rTxt.json();
+ok(rTxt.status === 201, 'la carta puede enviar el pedido como texto plano');
+ok((await anon('POST', '/api/publico/pedidos', { items: [lin] })).s === 400, 'pedido sin nombre → 400');
+const pvN = await pedidoDe(pTxt.id);
+ok(pvN.cliente === nombreP && pvN.mesa === "Piscina" && pvN.nota === "sin hielo", 'el pedido guarda nombre, dónde está e indicaciones');
+const lineasDe = (p) => p.lineas.map((l) => ({ id: l.id, productoId: l.productoId ?? masaje.id }));
+const ac1 = await caja('POST', `/api/pedidos-mesa/${pTxt.id}/aceptar`, { lineas: lineasDe(pvN), domicilios: [], cuentaNombre: nombreP });
+ok(ac1.s === 200 && ac1.d.cuenta === nombreP, 'al aceptar se abre la cuenta con el nombre de quien pidió');
+const p2 = await anon('POST', '/api/publico/pedidos', { cliente: nombreP, items: [lin] });
+const ac2 = await caja('POST', `/api/pedidos-mesa/${p2.d.id}/aceptar`, { lineas: lineasDe(await pedidoDe(p2.d.id)), domicilios: [], cuentaId: ac1.d.cuentaId });
+ok(ac2.s === 200 && ac2.d.cuentaId === ac1.d.cuentaId, 'un segundo pedido se carga a la cuenta abierta elegida');
+
+console.log('— Abonos —');
+const cAb = ac1.d.cuentaId;
+const tot = (await caja('GET', `/api/cuentas/${cAb}`)).d.total;
+ok((await caja('POST', `/api/cuentas/${cAb}/abonos`, { monto: 1000, metodo: 'TRANSFERENCIA' })).s === 403, 'sin permiso no se puede abonar → 403');
+await admin('PUT', `/api/usuarios/${uOtro.id}`, { puedeAbonar: true });
+ok((await otro('GET', '/api/me')).d.puedeAbonar === true, 'el permiso de abonos llega a la sesión');
+ok((await otro('POST', `/api/cuentas/${cAb}/abonos`, { monto: 1000, metodo: 'TARJETA' })).s === 400, 'abono con un método deshabilitado → 400');
+if (!(await actual(admin))) ok((await admin('POST', `/api/cuentas/${cAb}/abonos`, { monto: 1000, metodo: 'EFECTIVO' })).s === 409, 'abono en efectivo sin caja abierta → 409');
+const mitad = Math.round(tot / 2);
+const abT = await otro('POST', `/api/cuentas/${cAb}/abonos`, { monto: mitad, metodo: 'TRANSFERENCIA', nota: 'mitad del plan' });
+ok(abT.s === 201 && abT.d.cajaId, 'el abono queda en la caja abierta de quien lo registra');
+const cajaAb = abT.d.cajaId;
+const qA = (await deAdmin(cajaAb)).cuadre;
+const abE = await otro('POST', `/api/cuentas/${cAb}/abonos`, { monto: 5000, metodo: 'EFECTIVO' });
+ok(abE.s === 201 && (await deAdmin(cajaAb)).cuadre.efectivoEsperado === qA.efectivoEsperado + 5000, 'el abono en efectivo suma al efectivo esperado de esa caja');
+const cAbD = (await caja('GET', `/api/cuentas/${cAb}`)).d;
+ok(cAbD.abonado === mitad + 5000 && cAbD.saldo === tot - mitad - 5000, 'la cuenta muestra lo abonado y el saldo');
+ok((await caja('POST', `/api/cuentas/${cAb}/cancelar`)).s === 409, 'no se cancela una cuenta con abonos');
+ok((await otro('POST', `/api/abonos/${abE.d.id}/anular`)).s === 403, 'solo un administrador anula abonos');
+ok((await admin('POST', `/api/abonos/${abE.d.id}/anular`)).s === 200 && (await deAdmin(cajaAb)).cuadre.efectivoEsperado === qA.efectivoEsperado, 'anular un abono lo saca del cuadre');
+ok((await otro('POST', `/api/cuentas/${cAb}/cobrar`, { pagos: [{ metodo: 'EFECTIVO', monto: tot }] })).s === 400, 'cobrar el total completo habiendo abonos → 400');
+const qC = (await deAdmin(cajaAb)).cuadre;
+const cob = await otro('POST', `/api/cuentas/${cAb}/cobrar`, { metodoPago: 'EFECTIVO' });
+ok(cob.s === 201 && cob.d.total === tot && cob.d.metodoPago === 'MIXTO' && cob.d.pagos.some((p) => p.metodo === 'ABONO' && p.monto === mitad), 'al cobrar solo se paga el saldo y el abono queda en la venta');
+const qC2 = (await deAdmin(cajaAb)).cuadre;
+ok(qC2.efectivo === qC.efectivo + (tot - mitad) && qC2.transferencia === qC.transferencia, 'la caja cuenta solo el saldo: el abono no se cuenta dos veces');
+await admin('POST', `/api/ventas/${cob.d.id}/anular`, { motivo: 'Prueba de abonos' });
+await admin('PUT', `/api/usuarios/${uOtro.id}`, { puedeAbonar: false });
+
+console.log('— Gastos —');
+ok((await caja('GET', '/api/gastos')).s === 403, 'el vendedor no ve los gastos → 403');
+const g1 = await admin('POST', '/api/gastos', { proveedor: 'E2E Hielos', concepto: 'Hielo', valor: 30000, fecha: hoy, vence: hoy });
+ok(g1.s === 201 && g1.d.estado === 'PENDIENTE', 'factura guardada como pendiente');
+const lg = (await admin('GET', '/api/gastos')).d;
+ok(lg.pendientes.some((g) => g.id === g1.d.id) && lg.resumen.pendiente >= 30000, 'aparece en "por pagar" con su total');
+const qG = (await deAdmin(cajaAb)).cuadre;
+ok((await admin('POST', `/api/gastos/${g1.d.id}/pagar`, { metodo: 'TRANSFERENCIA', cajaId: cajaAb })).s === 400, 'solo el efectivo puede salir del cajón → 400');
+const pg = await admin('POST', `/api/gastos/${g1.d.id}/pagar`, { metodo: 'EFECTIVO', cajaId: cajaAb });
+ok(pg.s === 200 && pg.d.estado === 'PAGADO' && (await deAdmin(cajaAb)).cuadre.efectivoEsperado === qG.efectivoEsperado - 30000, 'pagado con efectivo del cajón: resta del efectivo esperado');
+ok((await admin('POST', `/api/gastos/${g1.d.id}/pagar`, { metodo: 'EFECTIVO' })).s === 409, 'una factura no se paga dos veces');
+const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const g2 = await admin('POST', '/api/gastos', { proveedor: 'E2E Aseo', concepto: 'Jabón', valor: 12000, foto: pixel, pago: { metodo: 'TRANSFERENCIA' } });
+ok(g2.s === 201 && g2.d.estado === 'PAGADO', 'gasto registrado como pagado de una vez');
+ok((await admin('GET', `/api/gastos/${g2.d.id}/foto`)).ct.startsWith('image/png'), 'la foto de la factura se guarda y se puede ver');
+ok((await admin('POST', '/api/gastos', { proveedor: 'x', concepto: 'y', valor: 1, foto: 'data:text/html;base64,PGI+' })).s === 400, 'solo se aceptan imágenes');
+await admin('POST', `/api/gastos/${g1.d.id}/anular`);
+await admin('POST', `/api/gastos/${g2.d.id}/anular`);
+ok((await deAdmin(cajaAb)).cuadre.efectivoEsperado === qG.efectivoEsperado, 'anular el gasto lo saca del cuadre');
 await restaurarAjustes();
 
 // Limpieza: cajas cerradas, producto y usuario de prueba inactivos.

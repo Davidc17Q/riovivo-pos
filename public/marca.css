@@ -544,3 +544,33 @@ main { max-width: none; }
   }
   #dlg-ticket::backdrop { background: none; }
 }
+
+/* ---------- Abonos a las cuentas ---------- */
+.p-abono { background: #fdf0d8; color: #8a5a1c; }
+.abonos-cuenta { margin: 10px 0 4px; padding: 10px 12px; border: 1px solid var(--borde, #e7ddd0); border-radius: 12px; background: #fffaf2; }
+.cabecera-abonos { display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: .9rem; margin-bottom: 6px; }
+.cabecera-abonos .texto-btn { min-height: 44px; }
+.abono { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px dashed #eadfce; }
+.abono:first-child { border-top: 0; }
+.abono > span { flex: 1; min-width: 0; }
+.abono b { font-variant-numeric: tabular-nums; }
+.totales .por-cobrar { color: #0e6670; }
+.abono-tarjeta { font-size: .8rem; font-weight: 600; color: #8a5a1c; }
+#resumen-abono { margin: 0 0 12px; }
+#metodos-abono { margin-bottom: 12px; }
+#rapidos-abono { margin: 6px 0 12px; }
+
+/* ---------- Pedidos: quién pide y a qué cuenta va ---------- */
+.pedido header .donde { font-weight: 500; color: #0e6670; }
+.cuenta-pedido { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; font-size: .88rem; font-weight: 600; }
+.cuenta-pedido select { flex: 1; margin: 0; min-height: 44px; }
+
+/* ---------- Gastos ---------- */
+.etiqueta.naranja { background: #fbefe2; color: #8a5a1c; }
+.foto-gasto { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.foto-gasto img { max-height: 120px; max-width: 160px; border-radius: 10px; border: 1px solid var(--borde); object-fit: cover; }
+.foto-grande { display: block; max-width: min(90vw, 720px); max-height: 75vh; margin: 0 auto; border-radius: 12px; }
+.pago-gasto { display: grid; gap: 10px; padding: 12px; border-radius: 12px; background: #faf6f1; }
+#vista-gastos tr.anulada td { opacity: .6; }
+#vista-gastos td.acciones { white-space: nowrap; }
+#vista-gastos td.acciones .btn { margin-left: 4px; }

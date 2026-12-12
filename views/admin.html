@@ -18,6 +18,7 @@
       <button role="tab" data-vista="productos">Productos</button>
       <button role="tab" data-vista="inventario">Inventario</button>
       <button role="tab" data-vista="cajas">Cajas</button>
+      <button role="tab" data-vista="gastos">Gastos <span class="contador" id="n-gastos" hidden></span></button>
       <button role="tab" data-vista="usuarios">Usuarios</button>
       <button role="tab" data-vista="reportes">Reportes</button>
       <button role="tab" data-vista="ajustes">Ajustes</button>
@@ -86,8 +87,42 @@
       </div>
       <div class="panel tabla-caja">
         <table>
-          <thead><tr><th>Nombre</th><th>Usuario</th><th>Rol</th><th>Estado</th><th></th></tr></thead>
+          <thead><tr><th>Nombre</th><th>Usuario</th><th>Rol</th><th>Abonos</th><th>Estado</th><th></th></tr></thead>
           <tbody id="tabla-usuarios"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="vista-gastos" hidden>
+      <div class="cabecera">
+        <h2>Gastos y facturas</h2>
+        <button class="btn primario" id="nuevo-gasto">Registrar gasto</button>
+      </div>
+      <p class="tenue" style="margin-top:0">Las facturas que se pagan después quedan aquí como pendientes hasta que las marques como pagadas. Si un gasto se paga con efectivo del cajón, elige la caja: así su cierre cuadra.</p>
+      <div class="kpis">
+        <div class="kpi"><span>Por pagar</span><b id="g-pendiente"></b><small class="tenue" id="g-pendiente-n"></small></div>
+        <div class="kpi"><span>Vencidas</span><b id="g-vencidos"></b></div>
+        <div class="kpi"><span>Vencen en 7 días</span><b id="g-proximos"></b></div>
+        <div class="kpi"><span>Pagado en el período</span><b id="g-pagado"></b></div>
+      </div>
+      <h3>Por pagar</h3>
+      <div class="panel tabla-caja">
+        <table>
+          <thead><tr><th>Proveedor y concepto</th><th>Factura</th><th>Fecha</th><th>Pagar antes de</th><th class="num">Valor</th><th></th></tr></thead>
+          <tbody id="tabla-pendientes"></tbody>
+        </table>
+      </div>
+      <div class="cabecera" style="margin-top:22px">
+        <h3 style="margin:0">Pagados y anulados</h3>
+        <div class="fila">
+          <label class="fijo">Desde <input type="date" id="g-desde"></label>
+          <label class="fijo">Hasta <input type="date" id="g-hasta"></label>
+        </div>
+      </div>
+      <div class="panel tabla-caja">
+        <table>
+          <thead><tr><th>Proveedor y concepto</th><th>Factura</th><th>Pagado</th><th>Cómo</th><th class="num">Valor</th><th></th></tr></thead>
+          <tbody id="tabla-gastos"></tbody>
         </table>
       </div>
     </section>
@@ -158,6 +193,8 @@
         <div class="kpi"><span>Ticket promedio</span><b id="rep-ticket"></b><small class="delta" id="rep-ticket-delta"></small></div>
         <div class="kpi"><span>Descuentos otorgados</span><b id="rep-descuentos"></b></div>
         <div class="kpi"><span>Anuladas (no cuentan)</span><b id="rep-anuladas"></b></div>
+        <div class="kpi"><span>Abonos recibidos</span><b id="rep-abonos"></b><small class="tenue" id="rep-abonos-n"></small></div>
+        <div class="kpi"><span>Gastos pagados</span><b id="rep-gastos"></b><small class="tenue" id="rep-gastos-n"></small></div>
       </div>
       <div class="panel tendencia-panel">
         <div class="cabecera" style="margin:0 0 8px"><h3 style="font-size:1rem;margin:0">Ventas por día</h3><span class="tenue chico" id="rep-mejor"></span></div>
@@ -287,11 +324,68 @@
           <option value="COCINA">Cocina y bar (solo la pantalla de comandas)</option>
         </select>
       </label>
+      <label class="check"><input type="checkbox" id="u-abonar"> Puede registrar abonos a las cuentas</label>
       <p class="error" id="error-usuario" role="alert" hidden></p>
       <div class="botones">
         <button type="button" class="btn" data-cerrar>Cancelar</button>
         <button class="btn primario">Crear usuario</button>
       </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-gasto">
+    <form id="form-gasto" class="apilado">
+      <h2 id="titulo-gasto">Registrar gasto</h2>
+      <label>Proveedor <input type="text" id="g-proveedor" maxlength="80" list="lista-proveedores" required autocomplete="off" placeholder="Ej. Hielos El Nevado"></label>
+      <datalist id="lista-proveedores"></datalist>
+      <label>Concepto <input type="text" id="g-concepto" maxlength="120" required autocomplete="off" placeholder="Ej. hielo para el fin de semana"></label>
+      <div class="fila">
+        <label>Valor <input type="text" id="g-valor" inputmode="numeric" required placeholder="0" autocomplete="off"></label>
+        <label>N.º de factura (opcional) <input type="text" id="g-numero" maxlength="40" autocomplete="off"></label>
+      </div>
+      <div class="fila">
+        <label>Fecha de la factura <input type="date" id="g-fecha" required></label>
+        <label>Pagar antes de (opcional) <input type="date" id="g-vence"></label>
+      </div>
+      <div class="billetes" id="g-plazos" aria-label="Plazos rápidos">
+        <button type="button" data-plazo="15">A 15 días</button>
+        <button type="button" data-plazo="30">A 30 días</button>
+        <button type="button" data-plazo="0">Sin fecha</button>
+      </div>
+      <label>Nota (opcional) <input type="text" id="g-nota" maxlength="200" autocomplete="off"></label>
+      <div class="foto-gasto">
+        <label class="btn mini" for="g-foto">Adjuntar foto de la factura</label>
+        <input type="file" id="g-foto" accept="image/*" capture="environment" class="oculto">
+        <img id="g-vista" alt="Foto de la factura" hidden>
+        <button type="button" class="texto-btn" id="g-quitar-foto" hidden>Quitar foto</button>
+      </div>
+      <label class="check" id="g-ya-pagado-lbl"><input type="checkbox" id="g-ya-pagado"> Ya está pagado</label>
+      <div class="pago-gasto" id="g-pago" hidden></div>
+      <p class="error" id="error-gasto" role="alert" hidden></p>
+      <div class="botones">
+        <button type="button" class="btn" data-cerrar>Cancelar</button>
+        <button class="btn primario" id="ok-gasto">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-pagar-gasto">
+    <form id="form-pagar-gasto" class="apilado">
+      <h2 id="titulo-pagar-gasto">Marcar como pagado</h2>
+      <div class="pago-gasto" id="pg-pago"></div>
+      <p class="error" id="error-pagar-gasto" role="alert" hidden></p>
+      <div class="botones">
+        <button type="button" class="btn" data-cerrar>Cancelar</button>
+        <button class="btn primario">Marcar como pagado</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-foto-gasto">
+    <form method="dialog" class="apilado">
+      <h2 id="titulo-foto-gasto">Factura</h2>
+      <img id="foto-gasto-grande" alt="Foto de la factura" class="foto-grande">
+      <div class="botones"><button class="btn">Cerrar</button></div>
     </form>
   </dialog>
 

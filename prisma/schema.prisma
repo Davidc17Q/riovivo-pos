@@ -35,6 +35,20 @@ enum MetodoPago {
   TRANSFERENCIA
   // Varios métodos en una misma venta: el reparto está en VentaPago.
   MIXTO
+  // Parte de la venta que ya estaba pagada con abonos a la cuenta. Ese dinero entró a la
+  // caja el día del abono, así que aquí no vuelve a contar en la caja.
+  ABONO
+}
+
+enum EstadoAbono {
+  ACTIVO
+  ANULADO
+}
+
+enum EstadoGasto {
+  PENDIENTE
+  PAGADO
+  ANULADO
 }
 
 enum TipoMovimiento {
@@ -68,6 +82,8 @@ model Usuario {
   claveHash      String
   rol            Rol                    @default(VENDEDOR)
   activo         Boolean                @default(true)
+  // Puede registrar abonos a las cuentas (los administradores siempre pueden).
+  puedeAbonar    Boolean                @default(false)
   creadoEn       DateTime               @default(now()) @db.Timestamptz(3)
   ventas         Venta[]                @relation("VentaVendedor")
   ventasAnuladas Venta[]                @relation("VentaAnuladaPor")
@@ -76,6 +92,10 @@ model Usuario {
   movimientos    MovimientoInventario[]
   cuentas        Cuenta[]
   comandas       Comanda[]
+  abonos         Abono[]                @relation("AbonoRegistradoPor")
+  abonosAnulados Abono[]                @relation("AbonoAnuladoPor")
+  gastos         Gasto[]                @relation("GastoRegistradoPor")
+  gastosPagados  Gasto[]                @relation("GastoPagadoPor")
 }
 
 // Turno de caja de un usuario. Al cerrar se guarda el cuadre tal como se contó;
@@ -97,8 +117,14 @@ model SesionCaja {
   efectivoContado     Int?
   // contado − esperado: positivo sobra, negativo falta.
   diferencia          Int?
+  // Al cerrar: abonos recibidos y gastos pagados con efectivo del cajón en este turno.
+  abonosEfectivo      Int?
+  abonosOtros         Int?
+  gastosEfectivo      Int?
   nota                String?
   ventas              Venta[]
+  abonos              Abono[]
+  gastos              Gasto[]
 
   @@index([usuarioId, estado])
 }
@@ -216,8 +242,63 @@ model Cuenta {
   venta        Venta?       @relation(fields: [ventaId], references: [id])
   items        CuentaItem[]
   comandas     Comanda[]
+  abonos       Abono[]
 
   @@index([estado])
+}
+
+// Pago anticipado a una cuenta (por ejemplo, la mitad de un plan al reservar). Entra a la
+// caja de quien lo registra el día que se recibe; al cobrar la cuenta solo se cobra el saldo.
+model Abono {
+  id           Int         @id @default(autoincrement())
+  creadoEn     DateTime    @default(now()) @db.Timestamptz(3)
+  cuentaId     Int
+  cuenta       Cuenta      @relation(fields: [cuentaId], references: [id])
+  usuarioId    Int
+  usuario      Usuario     @relation("AbonoRegistradoPor", fields: [usuarioId], references: [id])
+  // Caja abierta de quien lo registró (obligatoria si es en efectivo).
+  cajaId       Int?
+  caja         SesionCaja? @relation(fields: [cajaId], references: [id])
+  monto        Int
+  metodo       MetodoPago
+  nota         String?
+  estado       EstadoAbono @default(ACTIVO)
+  anuladoEn    DateTime?   @db.Timestamptz(3)
+  anuladoPorId Int?
+  anuladoPor   Usuario?    @relation("AbonoAnuladoPor", fields: [anuladoPorId], references: [id])
+
+  @@index([cuentaId])
+  @@index([cajaId])
+  @@index([creadoEn])
+}
+
+// Factura o cuenta de cobro de un gasto. Puede quedar pendiente y pagarse después.
+// Si se paga con efectivo del cajón, resta del efectivo esperado de esa caja.
+model Gasto {
+  id          Int         @id @default(autoincrement())
+  creadoEn    DateTime    @default(now()) @db.Timestamptz(3)
+  creadoPorId Int
+  creadoPor   Usuario     @relation("GastoRegistradoPor", fields: [creadoPorId], references: [id])
+  proveedor   String
+  concepto    String
+  numero      String?
+  valor       Int
+  // Fechas de negocio como AAAA-MM-DD (sin hora).
+  fecha       String
+  vence       String?
+  nota        String?
+  estado      EstadoGasto @default(PENDIENTE)
+  pagadoEn    DateTime?   @db.Timestamptz(3)
+  pagadoPorId Int?
+  pagadoPor   Usuario?    @relation("GastoPagadoPor", fields: [pagadoPorId], references: [id])
+  metodoPago  MetodoPago?
+  cajaId      Int?
+  caja        SesionCaja? @relation(fields: [cajaId], references: [id])
+  foto        Bytes?
+  fotoTipo    String?
+
+  @@index([estado, vence])
+  @@index([cajaId])
 }
 
 // El precio no se guarda: se cobra al precio vigente al momento de cobrar.
@@ -279,7 +360,9 @@ enum EstadoPedidoMesa {
 model PedidoMesa {
   id            Int               @id @default(autoincrement())
   creadoEn      DateTime          @default(now()) @db.Timestamptz(3)
-  mesa          String
+  // Nombre de quien pide (con él se sabe a quién llevarlo) y dónde está (opcional).
+  cliente       String?
+  mesa          String?
   nota          String?
   estado        EstadoPedidoMesa  @default(PENDIENTE)
   atendidoEn    DateTime?         @db.Timestamptz(3)

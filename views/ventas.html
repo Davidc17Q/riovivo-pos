@@ -74,6 +74,14 @@
           <input type="text" id="referencia" maxlength="60" placeholder="Cliente, mesa o habitación (opcional)" autocomplete="off">
         </label>
         <div id="lineas"></div>
+        <!-- Abonos de la cuenta: pagos anticipados que se descuentan al cobrar. -->
+        <div class="abonos-cuenta" id="abonos-cuenta" hidden>
+          <div class="cabecera-abonos">
+            <span>Abonos</span>
+            <button type="button" class="texto-btn" id="registrar-abono" hidden>+ Registrar abono</button>
+          </div>
+          <div id="lista-abonos"></div>
+        </div>
         <button type="button" class="texto-btn agregar-descuento" id="agregar-descuento">+ Agregar descuento</button>
         <div class="bloque-descuento" id="bloque-descuento" hidden>
           <div class="fila">
@@ -97,6 +105,8 @@
           <div><span>Subtotal</span><span class="num" id="subtotal"></span></div>
           <div><span>Descuento</span><span class="num" id="valor-descuento"></span></div>
           <div class="total"><span>Total</span><span class="num" id="total"></span></div>
+          <div id="fila-abonado" hidden><span>Abonado</span><span class="num" id="valor-abonado"></span></div>
+          <div class="total por-cobrar" id="fila-por-cobrar" hidden><span>Por cobrar</span><span class="num" id="valor-por-cobrar"></span></div>
         </div>
         <div class="cabecera-pago">
           <label id="lbl-metodo">Método de pago</label>
@@ -134,18 +144,18 @@
 
     <section id="vista-pedidos" hidden>
       <div class="cabecera">
-        <h2>Pedidos de las mesas</h2>
+        <h2>Pedidos desde la carta</h2>
         <button type="button" class="btn mini sonido-pedidos" id="sonido-pedidos" aria-pressed="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path class="ondas" d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/><path class="mudo" d="m22 9-6 6M16 9l6 6"/></svg>
           <span id="texto-sonido-pedidos">Aviso con sonido</span>
         </button>
       </div>
-      <p class="tenue" style="margin-top:0">Llegan desde la carta cuando el cliente toca la tarjeta de su mesa. Revisa cada producto y acéptalo: se carga a la cuenta de la mesa y sale la comanda. Nada se cobra hasta cobrar la cuenta.</p>
+      <p class="tenue" style="margin-top:0">Son los mismos pedidos que llegan por WhatsApp. Revisa los productos, elige la cuenta de esa persona y acéptalo: queda cargado para cobrarlo al final. Nada se cobra solo.</p>
       <div class="pedidos" id="lista-pedidos"></div>
       <h3 class="atendidos-titulo" id="titulo-atendidos" hidden>Atendidos en las últimas horas</h3>
       <div class="panel tabla-caja" id="panel-atendidos" hidden>
         <table>
-          <thead><tr><th>Hora</th><th>Mesa</th><th>Pedido</th><th>Estado</th></tr></thead>
+          <thead><tr><th>Hora</th><th>Quién pidió</th><th>Pedido</th><th>Estado</th></tr></thead>
           <tbody id="tabla-atendidos"></tbody>
         </table>
       </div>
@@ -156,7 +166,7 @@
         <h2>Cuentas abiertas</h2>
         <button type="button" class="btn primario mini fijo" id="nueva-cuenta">Nueva cuenta</button>
       </div>
-      <p class="tenue" style="margin-top:0">Cabañas, mesas o clientes que pagan al final. Toca una cuenta para cargarle consumos o cobrarla.</p>
+      <p class="tenue" style="margin-top:0">Personas, habitaciones o grupos que pagan al final. Toca una cuenta para cargarle consumos, registrar un abono o cobrarla.</p>
       <div class="cuentas" id="lista-cuentas"></div>
     </section>
 
@@ -254,12 +264,32 @@
       <h2 id="titulo-dlg-cuenta">Cargar a una cuenta</h2>
       <div class="elegir-cuenta" id="elegir-cuenta" role="group" aria-label="Cuentas abiertas"></div>
       <label><span id="lbl-nombre-cuenta">O abre una cuenta nueva</span>
-        <input type="text" id="nombre-nueva-cuenta" maxlength="60" placeholder="Ej. Cabaña 3, Mesa 5, Laura Gómez" autocomplete="off">
+        <input type="text" id="nombre-nueva-cuenta" maxlength="60" placeholder="Ej. Laura Gómez, Habitación 3" autocomplete="off">
       </label>
       <p class="error" id="error-cuenta" role="alert" hidden></p>
       <div class="botones">
         <button type="button" class="btn" id="cancelar-dlg-cuenta">Cancelar</button>
         <button class="btn primario" id="ok-cuenta">Cargar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-abono">
+    <form id="form-abono">
+      <h2 id="titulo-abono">Registrar abono</h2>
+      <div class="totales" id="resumen-abono"></div>
+      <label for="monto-abono">Valor del abono</label>
+      <input type="text" id="monto-abono" inputmode="numeric" placeholder="0" autocomplete="off">
+      <div class="billetes" id="rapidos-abono" aria-label="Valores rápidos"></div>
+      <label id="lbl-metodo-abono">Cómo pagó</label>
+      <div class="segmento" id="metodos-abono" role="group" aria-labelledby="lbl-metodo-abono"></div>
+      <label>Nota (opcional)
+        <input type="text" id="nota-abono" maxlength="120" placeholder="Ej. reserva del sábado, comprobante 4512" autocomplete="off">
+      </label>
+      <p class="error" id="error-abono" role="alert" hidden></p>
+      <div class="botones">
+        <button type="button" class="btn" id="cancelar-abono">Cancelar</button>
+        <button class="btn primario" id="ok-abono">Registrar abono</button>
       </div>
     </form>
   </dialog>

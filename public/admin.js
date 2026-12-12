@@ -193,6 +193,9 @@ async function cargarUsuarios() {
   usuarios = await api('GET', '/api/usuarios');
   $('#tabla-usuarios').innerHTML = usuarios.map((u) => `<tr>
       <td><b>${esc(u.nombre)}</b></td><td>${esc(u.usuario)}</td><td>${ROLES[u.rol]}</td>
+      <td>${u.rol === 'ADMIN' ? '<span class="tenue chico">Siempre</span>'
+        : u.rol === 'COCINA' ? '<span class="tenue chico">—</span>'
+        : `<label class="check chico"><input type="checkbox" data-abonar="${u.id}" ${u.puedeAbonar ? 'checked' : ''}> Puede abonar</label>`}</td>
       <td><span class="etiqueta ${u.activo ? '' : 'gris'}">${u.activo ? 'Activo' : 'Inactivo'}</span></td>
       <td class="acciones">${u.id === yo.id
         ? '<span class="tenue chico">Tu usuario</span>'
@@ -201,6 +204,18 @@ async function cargarUsuarios() {
 $('#nuevo-usuario').onclick = () => {
   $('#form-usuario').reset();
   abrir($('#dlg-usuario'));
+};
+$('#tabla-usuarios').onchange = async (e) => {
+  const c = e.target.closest('[data-abonar]');
+  if (!c) return;
+  try {
+    await api('PUT', `/api/usuarios/${c.dataset.abonar}`, { puedeAbonar: c.checked });
+    aviso(c.checked ? 'Ahora puede registrar abonos' : 'Ya no puede registrar abonos');
+    await cargarUsuarios();
+  } catch (err) {
+    c.checked = !c.checked;
+    aviso(err.message, true);
+  }
 };
 $('#tabla-usuarios').onclick = async (e) => {
   const b = e.target.closest('button[data-usuario]');
@@ -220,6 +235,7 @@ alEnviar($('#dlg-usuario'), async () => {
     usuario: $('#u-usuario').value,
     clave: $('#u-clave').value,
     rol: $('#u-rol').value,
+    puedeAbonar: $('#u-abonar').checked,
   });
   aviso('Usuario creado');
   await cargarUsuarios();
@@ -250,6 +266,10 @@ async function cargarReporte() {
   pintarTendencia(r);
   $('#rep-descuentos').textContent = cop(r.descuentos);
   $('#rep-anuladas').textContent = `${r.anuladas.ventas} · ${cop(r.anuladas.total)}`;
+  $('#rep-abonos').textContent = cop(r.abonos?.total ?? 0);
+  $('#rep-abonos-n').textContent = r.abonos?.cantidad ? `${r.abonos.cantidad} ${r.abonos.cantidad === 1 ? 'abono' : 'abonos'} · se cobran al cerrar la cuenta` : 'Ninguno en el rango';
+  $('#rep-gastos').textContent = cop(r.gastos?.total ?? 0);
+  $('#rep-gastos-n').textContent = r.gastos?.cantidad ? `${r.gastos.cantidad} ${r.gastos.cantidad === 1 ? 'factura' : 'facturas'}` : 'Ninguno en el rango';
   // Barra por día relativa al mejor día; por método, a su parte del total.
   const mejorDia = Math.max(1, ...r.porDia.map((d) => d.total));
   const medidor = (parte, todo) => `<div class="medidor"><i style="width:${Math.round((parte / todo) * 100)}%"></i></div>`;
@@ -363,10 +383,215 @@ $('#form-ajustes').onsubmit = async (e) => {
 
 campoPesos($('#c-contado'));
 
+// ---------- Gastos ----------
+let gastos = { pendientes: [], gastos: [] };
+let editandoGasto = null;
+let fotoGasto; // undefined = sin cambio; null = quitarla; "data:…" = nueva
+let cajasAbiertas = [];
+const hoyCo = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
+const fechaCorta = (dia) => (dia ? new Date(`${dia}T12:00:00-05:00`).toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+
+function contarGastos(d) {
+  const n = d.resumen.vencidos;
+  $('#n-gastos').hidden = n === 0;
+  $('#n-gastos').textContent = n;
+  $('#n-gastos').title = n ? `${n} ${n === 1 ? 'factura vencida' : 'facturas vencidas'}` : '';
+}
+
+async function cargarGastos() {
+  if (!$('#g-desde').value) { $('#g-hasta').value = hoyCo(); $('#g-desde').value = `${hoyCo().slice(0, 8)}01`; }
+  gastos = await api('GET', `/api/gastos?desde=${$('#g-desde').value}&hasta=${$('#g-hasta').value}`);
+  contarGastos(gastos);
+  const r = gastos.resumen;
+  $('#g-pendiente').textContent = cop(r.pendiente);
+  $('#g-pendiente-n').textContent = gastos.pendientes.length ? `${gastos.pendientes.length} ${gastos.pendientes.length === 1 ? 'factura' : 'facturas'}` : 'Nada pendiente';
+  $('#g-vencidos').textContent = r.vencidos;
+  $('#g-proximos').textContent = r.proximos;
+  $('#g-pagado').textContent = cop(r.pagado);
+  const hoy = hoyCo();
+  const enSiete = sumarDias(hoy, 7);
+  const titulo = (g) => `<b>${esc(g.proveedor)}</b><br><span class="tenue chico">${esc(g.concepto)}${g.nota ? ` · ${esc(g.nota)}` : ''}</span>`;
+  const foto = (g) => (g.fotoTipo ? `<button type="button" class="btn mini" data-foto="${g.id}">Foto</button>` : '');
+  $('#tabla-pendientes').innerHTML = gastos.pendientes.length
+    ? gastos.pendientes.map((g) => {
+        const estado = !g.vence ? '' : g.vence < hoy ? '<span class="etiqueta rojo">Vencida</span>' : g.vence <= enSiete ? '<span class="etiqueta naranja">Pronto</span>' : '';
+        return `<tr><td>${titulo(g)}</td><td>${esc(g.numero ?? '—')}</td><td>${fechaCorta(g.fecha)}</td>
+          <td>${fechaCorta(g.vence)} ${estado}</td><td class="num"><b>${cop(g.valor)}</b></td>
+          <td class="acciones">${foto(g)}<button type="button" class="btn mini" data-editar-gasto="${g.id}">Editar</button><button type="button" class="btn mini primario" data-pagar="${g.id}">Pagar</button><button type="button" class="btn mini" data-anular-gasto="${g.id}">Anular</button></td></tr>`;
+      }).join('')
+    : '<tr><td colspan="6" class="vacio">No hay facturas por pagar.</td></tr>';
+  const como = (g) => (g.estado === 'ANULADO' ? '<span class="etiqueta gris">Anulado</span>'
+    : `${METODOS[g.metodoPago] ?? ''}${g.caja ? `<br><span class="tenue chico">Del cajón de ${esc(g.caja.usuario.nombre)} (caja ${g.caja.id})</span>` : ''}`);
+  $('#tabla-gastos').innerHTML = gastos.gastos.length
+    ? gastos.gastos.map((g) => `<tr class="${g.estado === 'ANULADO' ? 'anulada' : ''}"><td>${titulo(g)}</td><td>${esc(g.numero ?? '—')}</td>
+        <td>${g.pagadoEn ? esc(fechaHora(g.pagadoEn)) : fechaCorta(g.fecha)}${g.pagadoPor ? `<br><span class="tenue chico">${esc(g.pagadoPor.nombre)}</span>` : ''}</td>
+        <td>${como(g)}</td><td class="num"><b class="${g.estado === 'ANULADO' ? 'tachado' : ''}">${cop(g.valor)}</b></td>
+        <td class="acciones">${foto(g)}${g.estado === 'PAGADO' ? `<button type="button" class="btn mini" data-editar-gasto="${g.id}">Editar</button><button type="button" class="btn mini" data-anular-gasto="${g.id}">Anular</button>` : ''}</td></tr>`).join('')
+    : '<tr><td colspan="6" class="vacio">No hay gastos pagados en estas fechas.</td></tr>';
+  $('#lista-proveedores').innerHTML = [...new Set([...gastos.pendientes, ...gastos.gastos].map((g) => g.proveedor))]
+    .map((p) => `<option value="${esc(p)}">`).join('');
+}
+
+/** Campos del pago: método y, si es efectivo, de qué caja abierta salió. */
+async function pintarCamposPago(cont) {
+  try {
+    cajasAbiertas = (await api('GET', '/api/cajas')).filter((c) => c.estado === 'ABIERTA');
+  } catch { cajasAbiertas = []; }
+  const metodos = ['EFECTIVO', 'TRANSFERENCIA', 'TARJETA'];
+  cont.innerHTML = `<label>Cómo se pagó
+      <select data-pago-metodo>${metodos.map((m) => `<option value="${m}" ${m === 'TRANSFERENCIA' ? 'selected' : ''}>${METODOS[m]}</option>`).join('')}</select>
+    </label>
+    <label data-pago-caja-lbl hidden>¿Salió del cajón?
+      <select data-pago-caja>
+        <option value="">No, salió de otro lado (caja fuerte, bolsillo…)</option>
+        ${cajasAbiertas.map((c) => `<option value="${c.id}">Sí, del cajón de ${esc(c.usuario.nombre)} (caja ${c.id})</option>`).join('')}
+      </select>
+    </label>`;
+  const metodo = $('[data-pago-metodo]', cont);
+  metodo.onchange = () => { $('[data-pago-caja-lbl]', cont).hidden = metodo.value !== 'EFECTIVO' || !cajasAbiertas.length; };
+  metodo.onchange();
+}
+const leerCamposPago = (cont) => {
+  const metodo = $('[data-pago-metodo]', cont).value;
+  const caja = metodo === 'EFECTIVO' ? $('[data-pago-caja]', cont).value : '';
+  return { metodo, ...(caja ? { cajaId: Number(caja) } : {}) };
+};
+
+/** Foto reducida en el navegador (máximo 1600 px, JPG) para no subir fotos de varios MB. */
+function reducirFoto(archivo) {
+  return new Promise((resolver, rechazar) => {
+    const img = new Image();
+    img.onload = () => {
+      const escala = Math.min(1, 1600 / Math.max(img.width, img.height));
+      const lienzo = document.createElement('canvas');
+      lienzo.width = Math.round(img.width * escala);
+      lienzo.height = Math.round(img.height * escala);
+      lienzo.getContext('2d').drawImage(img, 0, 0, lienzo.width, lienzo.height);
+      URL.revokeObjectURL(img.src);
+      resolver(lienzo.toDataURL('image/jpeg', 0.75));
+    };
+    img.onerror = () => rechazar(new Error('No se pudo leer la imagen'));
+    img.src = URL.createObjectURL(archivo);
+  });
+}
+
+function abrirGasto(g) {
+  editandoGasto = g ?? null;
+  fotoGasto = undefined;
+  $('#form-gasto').reset();
+  $('#titulo-gasto').textContent = g ? 'Editar gasto' : 'Registrar gasto';
+  $('#g-proveedor').value = g?.proveedor ?? '';
+  $('#g-concepto').value = g?.concepto ?? '';
+  $('#g-valor').value = g ? '' : '';
+  if (g) ponerPesos($('#g-valor'), g.valor);
+  $('#g-numero').value = g?.numero ?? '';
+  $('#g-fecha').value = g?.fecha ?? hoyCo();
+  $('#g-vence').value = g?.vence ?? '';
+  $('#g-nota').value = g?.nota ?? '';
+  $('#g-vista').hidden = !g?.fotoTipo;
+  if (g?.fotoTipo) $('#g-vista').src = `/api/gastos/${g.id}/foto?v=${Date.now()}`;
+  $('#g-quitar-foto').hidden = !g?.fotoTipo;
+  // Solo al registrar se puede marcar de una vez como pagado.
+  $('#g-ya-pagado-lbl').hidden = Boolean(g);
+  $('#g-pago').hidden = true;
+  $('#g-pago').innerHTML = '';
+  abrir($('#dlg-gasto'));
+}
+$('#nuevo-gasto').onclick = () => abrirGasto(null);
+campoPesos($('#g-valor'));
+$('#g-plazos').onclick = (e) => {
+  const b = e.target.closest('[data-plazo]');
+  if (!b) return;
+  $('#g-vence').value = b.dataset.plazo === '0' ? '' : sumarDias($('#g-fecha').value || hoyCo(), Number(b.dataset.plazo));
+};
+$('#g-ya-pagado').onchange = async () => {
+  $('#g-pago').hidden = !$('#g-ya-pagado').checked;
+  if ($('#g-ya-pagado').checked) await pintarCamposPago($('#g-pago'));
+};
+$('#g-foto').onchange = async () => {
+  const archivo = $('#g-foto').files[0];
+  if (!archivo) return;
+  try {
+    fotoGasto = await reducirFoto(archivo);
+    $('#g-vista').src = fotoGasto;
+    $('#g-vista').hidden = false;
+    $('#g-quitar-foto').hidden = false;
+  } catch (err) {
+    aviso(err.message, true);
+  }
+};
+$('#g-quitar-foto').onclick = () => {
+  fotoGasto = null;
+  $('#g-foto').value = '';
+  $('#g-vista').hidden = true;
+  $('#g-quitar-foto').hidden = true;
+};
+alEnviar($('#dlg-gasto'), async () => {
+  const datos = {
+    proveedor: $('#g-proveedor').value,
+    concepto: $('#g-concepto').value,
+    numero: $('#g-numero').value,
+    valor: leerPesos($('#g-valor')) ?? 0,
+    fecha: $('#g-fecha').value,
+    vence: $('#g-vence').value,
+    nota: $('#g-nota').value,
+  };
+  if (fotoGasto !== undefined) datos.foto = fotoGasto ?? '';
+  if (editandoGasto) {
+    await api('PUT', `/api/gastos/${editandoGasto.id}`, datos);
+    aviso('Gasto actualizado');
+  } else {
+    if ($('#g-ya-pagado').checked) datos.pago = leerCamposPago($('#g-pago'));
+    await api('POST', '/api/gastos', datos);
+    aviso(datos.pago ? 'Gasto registrado como pagado' : 'Factura guardada como pendiente');
+  }
+  await cargarGastos();
+});
+
+let pagandoGasto = null;
+alEnviar($('#dlg-pagar-gasto'), async () => {
+  await api('POST', `/api/gastos/${pagandoGasto.id}/pagar`, leerCamposPago($('#pg-pago')));
+  aviso('Factura marcada como pagada');
+  await cargarGastos();
+});
+
+document.querySelector('#vista-gastos').onclick = async (e) => {
+  const busca = (id) => [...gastos.pendientes, ...gastos.gastos].find((g) => g.id === Number(id));
+  const b = e.target.closest('button');
+  if (!b) return;
+  try {
+    if (b.dataset.editarGasto) return abrirGasto(busca(b.dataset.editarGasto));
+    if (b.dataset.pagar) {
+      pagandoGasto = busca(b.dataset.pagar);
+      $('#titulo-pagar-gasto').textContent = `Pagar ${cop(pagandoGasto.valor)} a ${pagandoGasto.proveedor}`;
+      await pintarCamposPago($('#pg-pago'));
+      return abrir($('#dlg-pagar-gasto'));
+    }
+    if (b.dataset.foto) {
+      const g = busca(b.dataset.foto);
+      $('#titulo-foto-gasto').textContent = `${g.proveedor} · ${cop(g.valor)}`;
+      $('#foto-gasto-grande').src = `/api/gastos/${g.id}/foto`;
+      return $('#dlg-foto-gasto').showModal();
+    }
+    if (b.dataset.anularGasto) {
+      const g = busca(b.dataset.anularGasto);
+      if (!(await confirmar(`¿Anular el gasto de ${g.proveedor} por ${cop(g.valor)}? Deja de contar en los totales.`, 'Anular gasto'))) return;
+      await api('POST', `/api/gastos/${g.id}/anular`);
+      aviso('Gasto anulado');
+      await cargarGastos();
+    }
+  } catch (err) {
+    aviso(err.message, true);
+  }
+};
+for (const id of ['#g-desde', '#g-hasta']) $(id).onchange = () => cargarGastos().catch((err) => aviso(err.message, true));
+
 (async () => {
   yo = await iniciarSesionUi();
   rangoRapido('mes');
   api('GET', '/api/ajustes').then((a) => { aplicarAjustes(a); pintarProductos(); }).catch(() => {});
-  const cargar = { productos: cargarProductos, inventario: cargarInventario, cajas: cargarCajas, usuarios: cargarUsuarios, reportes: cargarReporte, ajustes: cargarAjustes };
+  const cargar = { productos: cargarProductos, inventario: cargarInventario, cajas: cargarCajas, gastos: cargarGastos, usuarios: cargarUsuarios, reportes: cargarReporte, ajustes: cargarAjustes };
+  // El contador de facturas vencidas se ve desde cualquier pestaña.
+  api('GET', '/api/gastos').then(contarGastos).catch(() => {});
   iniciarPestanas((vista) => cargar[vista]().catch((err) => aviso(err.message, true)));
 })();

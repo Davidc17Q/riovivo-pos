@@ -2,7 +2,7 @@
 const ZONA = 'America/Bogota';
 const fmtCop = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
 const cop = (n) => fmtCop.format(n);
-const METODOS = { EFECTIVO: 'Efectivo', TARJETA: 'Tarjeta', TRANSFERENCIA: 'Transferencia', MIXTO: 'Mixto' };
+const METODOS = { EFECTIVO: 'Efectivo', TARJETA: 'Tarjeta', TRANSFERENCIA: 'Transferencia', MIXTO: 'Mixto', ABONO: 'Abono' };
 const $ = (sel, raiz = document) => raiz.querySelector(sel);
 
 function esc(v) {
@@ -217,6 +217,8 @@ function htmlCuadre(c) {
     <div class="totales">
       <div><span>Base inicial</span><span>${cop(q.base)}</span></div>
       <div><span>+ Ventas en efectivo</span><span>${cop(q.efectivo)}</span></div>
+      ${q.abonosEfectivo ? `<div><span>+ Abonos en efectivo</span><span>${cop(q.abonosEfectivo)}</span></div>` : ''}
+      ${q.gastosEfectivo ? `<div><span>− Gastos pagados del cajón</span><span>${cop(q.gastosEfectivo)}</span></div>` : ''}
       <div><b>Efectivo esperado</b><b>${cop(q.efectivoEsperado)}</b></div>
       ${cerrada ? `<div><span>Efectivo contado</span><span>${cop(q.efectivoContado)}</span></div>
       <div class="total ${q.diferencia < 0 ? 'falta' : ''}"><span>Diferencia</span><span>${textoDiferencia(q.diferencia)}</span></div>` : ''}
@@ -226,6 +228,7 @@ function htmlCuadre(c) {
       <div><span>Ventas por transferencia</span><span>${cop(q.transferencia)}</span></div>
       <div><b>Total vendido · ${q.ventas} ${q.ventas === 1 ? 'venta' : 'ventas'}</b><b>${cop(q.totalVentas)}</b></div>
       ${q.anuladas ? `<div class="tenue chico"><span>Anuladas (no cuentan): ${q.anuladas}</span><span>${cop(q.totalAnulado)}</span></div>` : ''}
+      ${q.abonosOtros ? `<div><span>Abonos por transferencia o tarjeta</span><span>${cop(q.abonosOtros)}</span></div>` : ''}
     </div>
     ${q.anuladasTrasCierre.ventas ? `<p class="error">Después del cierre se anularon ${q.anuladasTrasCierre.ventas} venta(s) por ${cop(q.anuladasTrasCierre.total)}. El cuadre guardado no cambia.</p>` : ''}
     ${c.nota ? `<p class="tenue chico">Nota: ${esc(c.nota)}</p>` : ''}`;

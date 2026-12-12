@@ -1,9 +1,11 @@
-// Cuentas abiertas: cabañas, mesas o clientes que van cargando consumos y pagan una sola vez.
+// Cuentas abiertas: habitaciones, mesas o clientes que van cargando consumos y pagan una sola vez.
 // Al cobrar se crea una venta normal con crearVenta (caja, pagos, inventario y reportes).
+// Los abonos son pagos anticipados a la cuenta: al cobrar, solo se cobra el saldo.
 import type { FastifyInstance } from 'fastify';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../db';
-import { ErrorHttp, entero, idDeUrl, objeto, texto } from '../util';
+import { ErrorHttp, entero, idDeUrl, objeto, opcion, texto } from '../util';
+import { leerAjustes } from './ajustes';
 import { crearVenta, leerItems, leerPago } from './ventas';
 import { cancelarComandas, crearComandas } from './comandas';
 
@@ -15,6 +17,11 @@ const conItems = {
     orderBy: { id: 'asc' },
     include: { producto: { select: { nombre: true, precio: true, categoria: true, activo: true, seVende: true } } },
   },
+  abonos: {
+    where: { estado: 'ACTIVO' },
+    orderBy: { id: 'asc' },
+    select: { id: true, creadoEn: true, monto: true, metodo: true, nota: true, usuario: { select: { nombre: true } } },
+  },
 } as const;
 
 type CuentaDb = Prisma.CuentaGetPayload<{ include: typeof conItems }>;
@@ -23,7 +30,9 @@ type CuentaDb = Prisma.CuentaGetPayload<{ include: typeof conItems }>;
 function conTotal(c: CuentaDb) {
   const total = c.items.reduce((s, i) => s + i.producto.precio * i.cantidad, 0);
   const unidades = c.items.reduce((s, i) => s + i.cantidad, 0);
-  return { ...c, total, unidades };
+  const abonado = c.abonos.reduce((s, a) => s + a.monto, 0);
+  // Saldo negativo = la persona abonó más de lo que lleva consumido.
+  return { ...c, total, unidades, abonado, saldo: total - abonado };
 }
 
 /** Bloquea la cuenta (espera a quien la esté cobrando) y exige que siga abierta. */
@@ -146,11 +155,51 @@ export async function rutasCuentas(app: FastifyInstance) {
       const c = await cuentaAbierta(tx, id);
       const items = await tx.cuentaItem.findMany({ where: { cuentaId: id } });
       if (items.length === 0) throw new ErrorHttp(400, 'La cuenta no tiene consumos para cobrar');
-      const v = await crearVenta(tx, usuarioId, new Map(items.map((i) => [i.productoId, i.cantidad])), pago, c.nombre, req.usuario!.rol);
+      const abonos = await tx.abono.aggregate({ where: { cuentaId: id, estado: 'ACTIVO' }, _sum: { monto: true } });
+      const v = await crearVenta(tx, usuarioId, new Map(items.map((i) => [i.productoId, i.cantidad])), pago, c.nombre, req.usuario!.rol, abonos._sum.monto ?? 0);
       await tx.cuenta.update({ where: { id }, data: { estado: 'COBRADA', cerradaEn: new Date(), ventaId: v.id } });
       return v;
     });
     return reply.code(201).send(venta);
+  });
+
+  // ---------- Abonos ----------
+  // Solo quien tiene el permiso (Administración → Usuarios) o un administrador.
+  app.post('/api/cuentas/:id/abonos', async (req, reply) => {
+    const id = idDeUrl(req.params);
+    const yo = req.usuario!;
+    if (!yo.puedeAbonar) throw new ErrorHttp(403, 'Tu usuario no tiene permiso para registrar abonos');
+    const b = objeto(req.body);
+    const monto = entero(b.monto, 'Valor del abono', 1, 100_000_000);
+    const metodo = opcion(b.metodo, 'Método de pago', ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA'] as const);
+    const nota = typeof b.nota === 'string' && b.nota.trim() ? texto(b.nota.trim(), 'Nota', 1, 120) : null;
+    const { metodosPago } = await leerAjustes();
+    if (!(metodosPago as string[]).includes(metodo)) throw new ErrorHttp(400, 'Ese método de pago no está habilitado en este negocio');
+    const abono = await prisma.$transaction(async (tx) => {
+      await cuentaAbierta(tx, id);
+      // El abono entra a la caja abierta de quien lo registra. En efectivo es obligatoria:
+      // la plata va a un cajón y ese cajón tiene que cuadrar.
+      const cajas = await tx.$queryRaw<{ id: number }[]>`
+        SELECT id FROM "SesionCaja" WHERE "usuarioId" = ${yo.id} AND estado = 'ABIERTA' FOR SHARE`;
+      const cajaId = cajas[0]?.id ?? null;
+      if (metodo === 'EFECTIVO' && !cajaId) throw new ErrorHttp(409, 'Para recibir un abono en efectivo, abre primero tu caja.');
+      return tx.abono.create({ data: { cuentaId: id, usuarioId: yo.id, cajaId, monto, metodo, nota } });
+    });
+    return reply.code(201).send(abono);
+  });
+
+  // Anular un abono (por ejemplo, si se devolvió el dinero). Solo un administrador.
+  app.post('/api/abonos/:id/anular', async (req) => {
+    const id = idDeUrl(req.params);
+    const yo = req.usuario!;
+    if (yo.rol !== 'ADMIN') throw new ErrorHttp(403, 'Solo un administrador puede anular un abono');
+    await prisma.$transaction(async (tx) => {
+      const a = await tx.abono.findUnique({ where: { id } });
+      if (!a || a.estado !== 'ACTIVO') throw new ErrorHttp(404, 'Abono no encontrado o ya anulado');
+      await cuentaAbierta(tx, a.cuentaId);
+      await tx.abono.update({ where: { id }, data: { estado: 'ANULADO', anuladoEn: new Date(), anuladoPorId: yo.id } });
+    });
+    return { ok: true };
   });
 
   // Cancelar: una cuenta vacía la cancela cualquiera; con consumos, solo un administrador.
@@ -159,6 +208,9 @@ export async function rutasCuentas(app: FastifyInstance) {
     const yo = req.usuario!;
     await prisma.$transaction(async (tx) => {
       await cuentaAbierta(tx, id);
+      if (await tx.abono.count({ where: { cuentaId: id, estado: 'ACTIVO' } })) {
+        throw new ErrorHttp(409, 'Esta cuenta tiene abonos. Un administrador debe anularlos (y devolver el dinero) antes de cancelarla.');
+      }
       const n = await tx.cuentaItem.count({ where: { cuentaId: id } });
       if (n > 0 && yo.rol !== 'ADMIN') throw new ErrorHttp(403, 'Solo un administrador puede cancelar una cuenta con consumos');
       await tx.cuenta.update({ where: { id }, data: { estado: 'CANCELADA', cerradaEn: new Date() } });

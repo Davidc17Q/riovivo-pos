@@ -15,8 +15,18 @@ async function resumenCaja(db: Db, cajaId: number) {
     db.ventaPago.groupBy({ by: ['metodo'], where: { venta: { cajaId, estado: 'ACTIVA' } }, _sum: { monto: true } }),
     db.venta.groupBy({ by: ['estado'], where: { cajaId }, _sum: { total: true }, _count: true }),
   ]);
-  const r = { EFECTIVO: 0, TARJETA: 0, TRANSFERENCIA: 0, ventas: 0, anuladas: 0, totalAnulado: 0 };
-  for (const m of porMetodo) if (m.metodo !== 'MIXTO') r[m.metodo] += m._sum.monto ?? 0;
+  const r = { EFECTIVO: 0, TARJETA: 0, TRANSFERENCIA: 0, ventas: 0, anuladas: 0, totalAnulado: 0, abonosEfectivo: 0, abonosOtros: 0, gastosEfectivo: 0 };
+  // ABONO no suma: ese dinero entró a la caja (esta u otra) el día del abono.
+  for (const m of porMetodo) if (m.metodo === 'EFECTIVO' || m.metodo === 'TARJETA' || m.metodo === 'TRANSFERENCIA') r[m.metodo] += m._sum.monto ?? 0;
+  const [abonos, gastos] = await Promise.all([
+    db.abono.groupBy({ by: ['metodo'], where: { cajaId, estado: 'ACTIVO' }, _sum: { monto: true } }),
+    db.gasto.aggregate({ where: { cajaId, estado: 'PAGADO', metodoPago: 'EFECTIVO' }, _sum: { valor: true } }),
+  ]);
+  for (const a of abonos) {
+    if (a.metodo === 'EFECTIVO') r.abonosEfectivo += a._sum.monto ?? 0;
+    else r.abonosOtros += a._sum.monto ?? 0;
+  }
+  r.gastosEfectivo = gastos._sum.valor ?? 0;
   for (const g of grupos) {
     if (g.estado === 'ANULADA') {
       r.anuladas += g._count;
@@ -46,6 +56,9 @@ async function conCuadre<T extends SesionCaja>(db: Db, caja: T) {
   const tarjeta = cerrada ? (caja.ventasTarjeta ?? 0) : vivo.TARJETA;
   const transferencia = cerrada ? (caja.ventasTransferencia ?? 0) : vivo.TRANSFERENCIA;
   const anuladasTrasCierre = { ventas: tras?._count ?? 0, total: tras?._sum.total ?? 0 };
+  const abonosEfectivo = cerrada ? (caja.abonosEfectivo ?? 0) : vivo.abonosEfectivo;
+  const abonosOtros = cerrada ? (caja.abonosOtros ?? 0) : vivo.abonosOtros;
+  const gastosEfectivo = cerrada ? (caja.gastosEfectivo ?? 0) : vivo.gastosEfectivo;
   return {
     ...caja,
     cuadre: {
@@ -54,7 +67,10 @@ async function conCuadre<T extends SesionCaja>(db: Db, caja: T) {
       tarjeta,
       transferencia,
       totalVentas: efectivo + tarjeta + transferencia,
-      efectivoEsperado: caja.baseInicial + efectivo,
+      abonosEfectivo,
+      abonosOtros,
+      gastosEfectivo,
+      efectivoEsperado: caja.baseInicial + efectivo + abonosEfectivo - gastosEfectivo,
       efectivoContado: caja.efectivoContado,
       diferencia: caja.diferencia,
       // Lo que contaba al cerrar incluye lo que se anuló después.
@@ -73,8 +89,9 @@ type ConCuadre = Awaited<ReturnType<typeof conCuadre>>;
  * Cuenta y declara; el cuadre completo solo lo ve un administrador.
  */
 function ciego(c: ConCuadre) {
-  const { ventasEfectivo, ventasTarjeta, ventasTransferencia, efectivoEsperado, diferencia, cuadre, ...resto } = c;
+  const { ventasEfectivo, ventasTarjeta, ventasTransferencia, efectivoEsperado, diferencia, abonosEfectivo, abonosOtros, gastosEfectivo, cuadre, ...resto } = c;
   void ventasEfectivo; void ventasTarjeta; void ventasTransferencia; void efectivoEsperado; void diferencia;
+  void abonosEfectivo; void abonosOtros; void gastosEfectivo;
   return {
     ...resto,
     cuadre: { ciego: true, base: cuadre.base, efectivoContado: cuadre.efectivoContado, ventas: cuadre.ventas, anuladas: cuadre.anuladas },
@@ -124,7 +141,7 @@ export async function rutasCaja(app: FastifyInstance) {
       if (caja.estado === 'CERRADA') throw new ErrorHttp(409, 'Esta caja ya está cerrada');
 
       const r = await resumenCaja(tx, id);
-      const efectivoEsperado = caja.baseInicial + r.EFECTIVO;
+      const efectivoEsperado = caja.baseInicial + r.EFECTIVO + r.abonosEfectivo - r.gastosEfectivo;
       return tx.sesionCaja.update({
         where: { id },
         data: {
@@ -134,6 +151,9 @@ export async function rutasCaja(app: FastifyInstance) {
           ventasEfectivo: r.EFECTIVO,
           ventasTarjeta: r.TARJETA,
           ventasTransferencia: r.TRANSFERENCIA,
+          abonosEfectivo: r.abonosEfectivo,
+          abonosOtros: r.abonosOtros,
+          gastosEfectivo: r.gastosEfectivo,
           efectivoEsperado,
           efectivoContado,
           diferencia: efectivoContado - efectivoEsperado,

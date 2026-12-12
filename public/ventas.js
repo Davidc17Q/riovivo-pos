@@ -14,7 +14,7 @@ let ventaEnTicket = null;
 const porId = (id) => productos.find((p) => p.id === id);
 
 // Campos de dinero con separador de miles: se registran antes que sus demás manejadores.
-for (const el of document.querySelectorAll('#recibido, [data-parte], #descuento, #base-inicial, #contado')) campoPesos(el);
+for (const el of document.querySelectorAll('#recibido, [data-parte], #descuento, #base-inicial, #contado, #monto-abono')) campoPesos(el);
 
 // Orden de las categorías en caja: primero el spa, luego la comida. Las demás, al final.
 const PRIORIDAD = ['Experiencias', 'Para dos', 'Catering', 'Restaurante', 'Asados y picadas', 'Heladería', 'Bebidas'];
@@ -165,7 +165,10 @@ function calcular() {
   const descuento = $('#tipo-descuento').value === 'porcentaje'
     ? Math.round((subtotal * Math.min(valor, 100)) / 100)
     : Math.min(Math.round(valor), subtotal);
-  return { subtotal, descuento, total: subtotal - descuento };
+  const total = subtotal - descuento;
+  // En una cuenta con abonos solo se cobra el saldo.
+  const abonado = cuentaActiva?.abonado ?? 0;
+  return { subtotal, descuento, total, abonado, porCobrar: Math.max(0, total - abonado) };
 }
 
 /** "Efectivo" o, si es mixto, "Efectivo $20.000 + Tarjeta $35.000". */
@@ -188,14 +191,18 @@ function estadoPago(total) {
 }
 
 function pintarPago(t) {
-  const e = estadoPago(t.total);
+  const e = estadoPago(t.porCobrar);
+  // Cuenta ya pagada del todo con abonos: no hay método que elegir.
+  const nadaQueCobrar = t.abonado > 0 && t.porCobrar === 0;
+  $('.cabecera-pago').hidden = nadaQueCobrar;
+  if (nadaQueCobrar) { $('#metodos').hidden = $('#reparto').hidden = $('#efectivo').hidden = true; return e; }
   $('#metodos').hidden = dividir;
   $('#reparto').hidden = !dividir;
   $('#dividir').setAttribute('aria-pressed', dividir);
   $('#dividir').textContent = dividir ? 'Pagar con un solo método' : 'Dividir pago';
   const est = $('#estado-pago');
   est.className = `estado-pago ${e.falta === 0 ? 'ok' : e.falta < 0 ? 'mal' : ''}`;
-  est.textContent = !t.total ? '' : e.falta > 0 ? `Falta asignar ${cop(e.falta)}` : e.falta < 0 ? `Sobran ${cop(-e.falta)}: ajusta los valores` : 'Pago completo';
+  est.textContent = !t.porCobrar ? '' : e.falta > 0 ? `Falta asignar ${cop(e.falta)}` : e.falta < 0 ? `Sobran ${cop(-e.falta)}: ajusta los valores` : 'Pago completo';
   for (const b of document.querySelectorAll('[data-resto]')) b.hidden = e.falta <= 0;
 
   $('#efectivo').hidden = !carrito.size || e.enEfectivo === 0;
@@ -234,6 +241,10 @@ function pintarCarrito() {
   $('#subtotal').textContent = cop(t.subtotal);
   $('#valor-descuento').textContent = t.descuento ? `− ${cop(t.descuento)}` : cop(0);
   $('#total').textContent = cop(t.total);
+  $('#fila-abonado').hidden = $('#fila-por-cobrar').hidden = !t.abonado;
+  $('#valor-abonado').textContent = `− ${cop(t.abonado)}`;
+  $('#valor-por-cobrar').textContent = cop(t.porCobrar);
+  pintarAbonos();
   $('#sin-caja').hidden = Boolean(caja);
   const e = pintarPago(t);
   const pagoListo = (!dividir || e.falta === 0) && !(e.cambio !== null && e.cambio < 0);
@@ -243,7 +254,8 @@ function pintarCarrito() {
   $('#cobrar').textContent = !caja ? 'Abrir caja para cobrar'
     : !carrito.size ? 'Agrega productos para cobrar'
     : dividir && e.falta > 0 ? `Falta asignar ${cop(e.falta)}`
-    : cuentaActiva ? `Cobrar cuenta ${cop(t.total)}`
+    : cuentaActiva && t.abonado && !t.porCobrar ? 'Cerrar cuenta (pagada con abonos)'
+    : cuentaActiva ? `Cobrar cuenta ${cop(t.porCobrar)}`
     : `Cobrar ${cop(t.total)}`;
   $('#vaciar').hidden = carrito.size === 0 || Boolean(cuentaActiva);
   const max = ajustes?.descuentoMaxVendedor ?? 10;
@@ -257,14 +269,14 @@ function pintarCarrito() {
   $('#a-cuenta').hidden = Boolean(cuentaActiva) || carrito.size === 0;
   $('#cancelar-cuenta').hidden = !cuentaActiva || carrito.size > 0;
   $('#barra-movil').hidden = carrito.size === 0 || document.body.dataset.vista !== 'nueva';
-  $('#movil-resumen').textContent = `${unidades} ${unidades === 1 ? 'ítem' : 'ítems'} · ${cop(t.total)}`;
+  $('#movil-resumen').textContent = `${unidades} ${unidades === 1 ? 'ítem' : 'ítems'} · ${cop(t.porCobrar)}`;
   for (const b of document.querySelectorAll('#metodos button')) b.setAttribute('aria-pressed', b.dataset.metodo === metodo);
 }
 
 async function cobrar() {
   if (!caja) return $('[data-vista=caja]').click();
   const t = calcular();
-  const e = estadoPago(t.total);
+  const e = estadoPago(t.porCobrar);
   if (t.descuento > 0 && !$('#motivo-descuento').value.trim()) {
     mostrarErrorCobro('Escribe el motivo del descuento.');
     return $('#motivo-descuento').focus();
@@ -374,6 +386,63 @@ function cambiarEnCuenta(productoId, cantidad) {
   });
 }
 
+// ---------- Abonos ----------
+const puedeAbonar = () => Boolean(yo?.puedeAbonar);
+
+function pintarAbonos() {
+  const c = cuentaActiva;
+  const abonos = c?.abonos ?? [];
+  $('#abonos-cuenta').hidden = !c || (!abonos.length && !puedeAbonar());
+  if (!c) return;
+  $('#registrar-abono').hidden = !puedeAbonar();
+  $('#lista-abonos').innerHTML = abonos.length
+    ? abonos.map((a) => `<div class="abono">
+        <span>${pildora(a.metodo)} <span class="tenue chico">${diaHora(a.creadoEn)} · ${esc(a.usuario.nombre)}${a.nota ? ` · ${esc(a.nota)}` : ''}</span></span>
+        <b>${cop(a.monto)}</b>
+        ${yo?.rol === 'ADMIN' ? `<button type="button" class="texto-btn" data-anular-abono="${a.id}" aria-label="Anular abono de ${cop(a.monto)}">Anular</button>` : ''}
+      </div>`).join('')
+    : '<p class="tenue chico" style="margin:0">Sin abonos todavía.</p>';
+}
+
+/** Fecha corta con hora: "12 dic · 3:05 p. m.". */
+function diaHora(iso) {
+  return new Date(iso).toLocaleString('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+}
+
+let metodoAbono = 'TRANSFERENCIA';
+function pintarDialogoAbono() {
+  const c = cuentaActiva;
+  const saldo = Math.max(0, c.total - c.abonado);
+  $('#resumen-abono').innerHTML = `
+    <div><span>Total de la cuenta</span><span class="num">${cop(c.total)}</span></div>
+    ${c.abonado ? `<div><span>Ya abonado</span><span class="num">− ${cop(c.abonado)}</span></div>` : ''}
+    <div class="total"><span>Saldo</span><span class="num">${cop(saldo)}</span></div>`;
+  const mitad = Math.round(c.total / 2);
+  const rapidos = [];
+  if (c.total && mitad > c.abonado) rapidos.push(['La mitad', mitad - c.abonado]);
+  if (saldo) rapidos.push(['Todo el saldo', saldo]);
+  const monto = leerPesos($('#monto-abono'));
+  $('#rapidos-abono').innerHTML = rapidos
+    .map(([t, v]) => `<button type="button" data-rapido="${v}" aria-pressed="${monto === v}">${t} · ${cop(v)}</button>`).join('');
+  const metodos = ['EFECTIVO', 'TRANSFERENCIA', 'TARJETA'].filter(habilitado);
+  if (!metodos.includes(metodoAbono)) metodoAbono = metodos.includes('TRANSFERENCIA') ? 'TRANSFERENCIA' : metodos[0];
+  $('#metodos-abono').style.gridTemplateColumns = `repeat(${metodos.length}, 1fr)`;
+  $('#metodos-abono').innerHTML = metodos
+    .map((m) => `<button type="button" data-metodo-abono="${m}" aria-pressed="${m === metodoAbono}">${METODOS[m]}</button>`).join('');
+}
+
+function dialogoAbono() {
+  if (!cuentaActiva) return;
+  $('#titulo-abono').textContent = `Abono a ${cuentaActiva.nombre}`;
+  $('#monto-abono').value = '';
+  $('#nota-abono').value = '';
+  $('#error-abono').hidden = true;
+  $('#ok-abono').disabled = false;
+  pintarDialogoAbono();
+  $('#dlg-abono').showModal();
+  $('#monto-abono').focus();
+}
+
 function salirDeCuenta() {
   limpiarVenta();
   cargarCuentas().catch(() => {});
@@ -386,7 +455,8 @@ async function cargarCuentas() {
   $('#lista-cuentas').innerHTML = cuentas.length
     ? cuentas.map((c) => `<button type="button" class="cuenta" data-cuenta="${c.id}">
         <span class="nombre">${esc(c.nombre)}</span>
-        <b class="valor">${cop(c.total)}</b>
+        <b class="valor">${cop(c.abonado ? Math.max(0, c.saldo) : c.total)}</b>
+        ${c.abonado ? `<span class="abono-tarjeta">Abonó ${cop(c.abonado)} de ${cop(c.total)}${c.saldo < 0 ? ` · a favor ${cop(-c.saldo)}` : c.saldo === 0 ? ' · pagada' : ' · falta lo de arriba'}</span>` : ''}
         <span class="tenue chico">${c.unidades} ${c.unidades === 1 ? 'consumo' : 'consumos'} · desde ${hora(c.abiertaEn)} · ${esc(c.abiertaPor.nombre)}</span>
       </button>`).join('')
     : '<p class="vacio">No hay cuentas abiertas. Abre una para la habitación, mesa o cliente que pagará al final.</p>';
@@ -708,6 +778,54 @@ $('#sonido-venta').onclick = () => {
   if (sonidoVenta) tocar(CAMPANITA, 0.22); // muestra cómo suena
 };
 $('#a-cuenta').onclick = () => dialogoCuenta('cargar');
+$('#registrar-abono').onclick = dialogoAbono;
+$('#cancelar-abono').onclick = () => $('#dlg-abono').close();
+$('#monto-abono').addEventListener('input', pintarDialogoAbono);
+$('#rapidos-abono').onclick = (e) => {
+  const b = e.target.closest('[data-rapido]');
+  if (!b) return;
+  ponerPesos($('#monto-abono'), Number(b.dataset.rapido));
+  pintarDialogoAbono();
+};
+$('#metodos-abono').onclick = (e) => {
+  const b = e.target.closest('[data-metodo-abono]');
+  if (!b) return;
+  metodoAbono = b.dataset.metodoAbono;
+  pintarDialogoAbono();
+};
+$('#form-abono').onsubmit = async (e) => {
+  e.preventDefault();
+  const monto = leerPesos($('#monto-abono')) ?? 0;
+  const error = (m) => { $('#error-abono').textContent = m; $('#error-abono').hidden = false; };
+  if (monto <= 0) return error('Escribe el valor del abono.');
+  $('#ok-abono').disabled = true;
+  try {
+    const id = cuentaActiva.id;
+    const nota = $('#nota-abono').value.trim();
+    await api('POST', `/api/cuentas/${id}/abonos`, { monto, metodo: metodoAbono, ...(nota ? { nota } : {}) });
+    $('#dlg-abono').close();
+    aviso(`Abono de ${cop(monto)} registrado`);
+    if (cuentaActiva?.id === id) usarCuenta(await api('GET', `/api/cuentas/${id}`));
+    cargarCuentas().catch(() => {});
+  } catch (err) {
+    error(err.message);
+    $('#ok-abono').disabled = false;
+  }
+};
+$('#lista-abonos').onclick = async (e) => {
+  const b = e.target.closest('[data-anular-abono]');
+  if (!b) return;
+  if (!(await confirmar('¿Anular este abono? Hazlo solo si se le devolvió el dinero a la persona.', 'Anular abono'))) return;
+  try {
+    const id = cuentaActiva.id;
+    await api('POST', `/api/abonos/${b.dataset.anularAbono}/anular`);
+    aviso('Abono anulado');
+    if (cuentaActiva?.id === id) usarCuenta(await api('GET', `/api/cuentas/${id}`));
+    cargarCuentas().catch(() => {});
+  } catch (err) {
+    aviso(err.message, true);
+  }
+};
 $('#nueva-cuenta').onclick = () => dialogoCuenta('nueva');
 $('#salir-cuenta').onclick = salirDeCuenta;
 $('#cancelar-cuenta').onclick = async () => {
@@ -769,7 +887,7 @@ $('#dividir').onclick = () => {
   dividir = !dividir;
   // Al dividir se parte del método elegido con todo el total; el cajero ajusta desde ahí.
   for (const el of document.querySelectorAll('[data-parte]')) el.value = '';
-  if (dividir && carrito.size) ponerPesos($(`[data-parte=${metodo}]`), calcular().total);
+  if (dividir && carrito.size) ponerPesos($(`[data-parte=${metodo}]`), calcular().porCobrar);
   $('#recibido').value = '';
   pintarCarrito();
   if (dividir) $(`[data-parte=${metodo}]`).select();
@@ -779,14 +897,14 @@ $('#reparto').onclick = (e) => {
   const b = e.target.closest('[data-resto]');
   if (!b) return;
   const el = $(`[data-parte=${b.dataset.resto}]`);
-  ponerPesos(el, (numero(el) ?? 0) + Math.max(0, estadoPago(calcular().total).falta));
+  ponerPesos(el, (numero(el) ?? 0) + Math.max(0, estadoPago(calcular().porCobrar).falta));
   pintarCarrito();
 };
 $('#recibido').oninput = pintarCarrito;
 $('#billetes').onclick = (e) => {
   const b = e.target.closest('[data-billete]');
   if (!b || b.disabled) return;
-  ponerPesos($('#recibido'), b.dataset.billete === 'exacto' ? estadoPago(calcular().total).enEfectivo : Number(b.dataset.billete));
+  ponerPesos($('#recibido'), b.dataset.billete === 'exacto' ? estadoPago(calcular().porCobrar).enEfectivo : Number(b.dataset.billete));
   pintarCarrito();
 };
 $('#metodos').onclick = (e) => {
@@ -856,6 +974,18 @@ let pedidos = [];
 let pendientesVistos = null;
 const eleccion = new Map(); // líneaId → productoId elegido por recepción (sobrevive a las actualizaciones)
 const sinDomicilio = new Set(); // "pedido:índice" de los domicilios que recepción desmarcó
+const cuentaPedido = new Map(); // pedidoId → id de cuenta abierta elegida, o "nueva"
+const sinTildes = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+/** Quién pidió: el nombre (pedidos nuevos) o la mesa (pedidos anteriores). */
+const quienPide = (p) => p.cliente ?? (/^\d+$/.test(p.mesa ?? '') ? `Mesa ${p.mesa}` : p.mesa ?? 'Sin nombre');
+/** Cuenta propuesta: la elegida, o una abierta con el mismo nombre, o una nueva. */
+function cuentaDe(p) {
+  const elegida = cuentaPedido.get(p.id);
+  if (elegida === 'nueva') return null;
+  const porId = elegida && cuentas.find((c) => c.id === elegida);
+  if (porId) return porId;
+  return cuentas.find((c) => sinTildes(c.nombre) === sinTildes(quienPide(p))) ?? null;
+}
 const TIMBRE = [[784, 0, 0.14], [988, 0.13, 0.14], [784, 0.3, 0.14], [988, 0.43, 0.22]];
 
 function opcionesProductos(elegido) {
@@ -874,7 +1004,7 @@ function pintarPedidos() {
   const enPedidos = !$('#vista-pedidos').hidden;
   $('#banda-pedidos').hidden = enPedidos || pendientes.length === 0;
   if (pendientes.length) {
-    const mesas = [...new Set(pendientes.map((p) => (/^\d+$/.test(p.mesa) ? `Mesa ${p.mesa}` : p.mesa)))];
+    const mesas = [...new Set(pendientes.map(quienPide))];
     $('#banda-texto').textContent = pendientes.length === 1
       ? `Nuevo pedido de ${mesas[0]} esperando respuesta`
       : `${pendientes.length} pedidos esperando respuesta (${mesas.join(', ')})`;
@@ -900,12 +1030,19 @@ function pintarPedidos() {
             <span>${esc(d.nombre)} <span class="tenue chico">· ${esc(d.restaurante)}</span></span><b>${cop(d.precio)}</b></label>`;
         }).join('');
         const completo = p.lineas.every((l) => porId(eleccion.get(l.id) ?? l.productoId));
-        const nombreCuenta = /^\d+$/.test(p.mesa) ? `Mesa ${p.mesa}` : p.mesa;
+        const quien = quienPide(p);
+        const destino = cuentaDe(p);
+        const nombreCuenta = destino ? destino.nombre : quien;
+        const opciones = `<option value="nueva" ${destino ? '' : 'selected'}>Cuenta nueva: ${esc(quien)}</option>`
+          + cuentas.map((c) => `<option value="${c.id}" ${destino?.id === c.id ? 'selected' : ''}>${esc(c.nombre)} · ${cop(c.total)}</option>`).join('');
         return `<article class="pedido" data-pedido="${p.id}">
-          <header><b>${esc(nombreCuenta)}</b><span class="tenue">${hora(p.creadoEn)} · hace ${Math.max(0, Math.floor((Date.now() - new Date(p.creadoEn)) / 60000))} min</span></header>
+          <header><span><b>${esc(quien)}</b>${p.cliente && p.mesa ? `<span class="donde"> · ${esc(p.mesa)}</span>` : ''}</span><span class="tenue">${hora(p.creadoEn)} · hace ${Math.max(0, Math.floor((Date.now() - new Date(p.creadoEn)) / 60000))} min</span></header>
           ${p.nota ? `<p class="nota-pedido">“${esc(p.nota)}”</p>` : ''}
           ${lineas}
           ${domicilios ? `<div class="domicilios"><span class="tenue chico">Domicilio (lo paga el cliente; desmarca si no aplica)</span>${domicilios}</div>` : ''}
+          <label class="cuenta-pedido">Cargar a
+            <select data-cuenta-pedido="${p.id}" aria-label="Cuenta para el pedido de ${esc(quien)}">${opciones}</select>
+          </label>
           <footer>
             <span>Total con precios del POS: <b>${cop(total)}</b></span>
             <span class="acciones">
@@ -915,10 +1052,10 @@ function pintarPedidos() {
           </footer>
         </article>`;
       }).join('')
-    : '<p class="vacio">No hay pedidos por atender. Cuando una mesa pida desde la carta, aparecerá aquí con un timbre.</p>';
+    : '<p class="vacio">No hay pedidos por atender. Cuando alguien pida desde la carta, aparecerá aquí con un timbre.</p>';
   $('#titulo-atendidos').hidden = $('#panel-atendidos').hidden = atendidos.length === 0;
   $('#tabla-atendidos').innerHTML = atendidos.map((p) => `<tr>
-    <td>${hora(p.creadoEn)}</td><td>${esc(p.mesa)}</td>
+    <td>${hora(p.creadoEn)}</td><td>${esc(quienPide(p))}${p.cliente && p.mesa ? ` <span class="tenue chico">· ${esc(p.mesa)}</span>` : ''}</td>
     <td>${esc(p.lineas.map((l) => `${l.cantidad} × ${l.nombre}`).join(', '))}</td>
     <td>${p.estado === 'ACEPTADO' ? '<span class="pago-pill p-efectivo">Cargado a la cuenta</span>' : '<span class="pago-pill p-anulada">Rechazado</span>'}</td></tr>`).join('');
 }
@@ -930,11 +1067,12 @@ async function vigilarPedidos() {
     if (pendientesVistos) {
       const nuevos = pendientes.filter((p) => !pendientesVistos.has(p.id));
       if (nuevos.length) {
-        const nombres = nuevos.map((p) => (/^\d+$/.test(p.mesa) ? `Mesa ${p.mesa}` : p.mesa));
+        const nombres = nuevos.map(quienPide);
         if (sonidoPedidos) {
           tocar(TIMBRE, 0.25);
+          // Los nombres no están grabados: la voz dice "Nuevo pedido" y el nombre se ve en pantalla.
           setTimeout(() => (nuevos.length === 1
-            ? anunciar([`pedido-${claveVoz(nombres[0])}`, 'nuevo-pedido'], `Nuevo pedido, ${nombres[0]}`)
+            ? anunciar(nuevos[0].cliente ? ['nuevo-pedido'] : [`pedido-${claveVoz(nombres[0])}`, 'nuevo-pedido'], nuevos[0].cliente ? 'Nuevo pedido' : `Nuevo pedido, ${nombres[0]}`)
             : anunciar(['pedidos-nuevos'], `${nuevos.length} pedidos nuevos`)), 750);
         }
       }
@@ -947,6 +1085,11 @@ async function vigilarPedidos() {
 }
 
 $('#lista-pedidos').onchange = (e) => {
+  const cp = e.target.closest('[data-cuenta-pedido]');
+  if (cp) {
+    cuentaPedido.set(Number(cp.dataset.cuentaPedido), cp.value === 'nueva' ? 'nueva' : Number(cp.value));
+    return pintarPedidos();
+  }
   const d = e.target.closest('[data-domicilio]');
   if (d) {
     if (d.checked) sinDomicilio.delete(d.dataset.domicilio);
@@ -967,7 +1110,7 @@ $('#lista-pedidos').onclick = async (e) => {
   if (!p) return;
   try {
     if (rechazar) {
-      if (!(await confirmar(`¿Rechazar el pedido de ${p.mesa}? No se carga a ninguna cuenta.`, 'Rechazar'))) return;
+      if (!(await confirmar(`¿Rechazar el pedido de ${quienPide(p)}? No se carga a ninguna cuenta.`, 'Rechazar'))) return;
       await api('POST', `/api/pedidos-mesa/${id}/rechazar`);
       aviso('Pedido rechazado');
     } else {
@@ -975,8 +1118,10 @@ $('#lista-pedidos').onclick = async (e) => {
       const r = await api('POST', `/api/pedidos-mesa/${id}/aceptar`, {
         lineas: p.lineas.map((l) => ({ id: l.id, productoId: eleccion.get(l.id) ?? l.productoId })),
         domicilios: (p.domicilios ?? []).filter((_, i) => !sinDomicilio.has(`${p.id}:${i}`)).map((d) => d.productoId),
+        ...(cuentaDe(p) ? { cuentaId: cuentaDe(p).id } : { cuentaNombre: quienPide(p) }),
       });
       for (const l of p.lineas) eleccion.delete(l.id);
+      cuentaPedido.delete(p.id);
       if (sonidoPedidos) tocar(CAMPANITA, 0.18);
       aviso(`Cargado a ${r.cuenta}`);
       cargarCuentas().catch(() => {});

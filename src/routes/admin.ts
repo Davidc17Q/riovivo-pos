@@ -17,7 +17,7 @@ const ROLES = ['ADMIN', 'VENDEDOR', 'COCINA'] as const;
 const ESTACIONES = ['NINGUNA', 'COCINA', 'BAR'] as const;
 const TIPOS_MANUALES = ['ENTRADA', 'SALIDA', 'AJUSTE'] as const;
 
-const usuarioPublico = { id: true, usuario: true, nombre: true, rol: true, activo: true, creadoEn: true } as const;
+const usuarioPublico = { id: true, usuario: true, nombre: true, rol: true, activo: true, puedeAbonar: true, creadoEn: true } as const;
 
 function datosProducto(body: unknown) {
   const b = objeto(body);
@@ -73,6 +73,7 @@ export async function rutasAdmin(app: FastifyInstance) {
       usuario,
       nombre: texto(b.nombre, 'Nombre', 1, 60),
       rol: opcion(b.rol, 'Rol', ROLES),
+      puedeAbonar: b.puedeAbonar === undefined ? false : booleano(b.puedeAbonar, 'Puede registrar abonos'),
       claveHash: await bcrypt.hash(texto(b.clave, 'Contraseña', 8, 72), 10),
     };
     try {
@@ -89,7 +90,8 @@ export async function rutasAdmin(app: FastifyInstance) {
   app.put('/api/usuarios/:id', async (req) => {
     const id = idDeUrl(req.params);
     const b = objeto(req.body);
-    const data: { activo?: boolean; claveHash?: string } = {};
+    const data: { activo?: boolean; claveHash?: string; puedeAbonar?: boolean } = {};
+    if (b.puedeAbonar !== undefined) data.puedeAbonar = booleano(b.puedeAbonar, 'Puede registrar abonos');
     if (b.activo !== undefined) {
       data.activo = booleano(b.activo, 'Activo');
       if (!data.activo && id === req.usuario!.id) throw new ErrorHttp(400, 'No puedes desactivar tu propio usuario');
@@ -188,7 +190,21 @@ export async function rutasAdmin(app: FastifyInstance) {
       _sum: { total: true },
       _count: true,
     });
-    return { ...(await calcularReporte(rango)), anterior: { total: previo._sum.total ?? 0, ventas: previo._count } };
+    // Dinero que entró por abonos en el período y gastos pagados (flujo de caja, aparte de las ventas).
+    const [abonos, gastos] = await Promise.all([
+      prisma.abono.groupBy({ by: ['metodo'], where: { estado: 'ACTIVO', creadoEn: { gte: rango.inicio, lt: rango.fin } }, _sum: { monto: true }, _count: true }),
+      prisma.gasto.aggregate({ where: { estado: 'PAGADO', pagadoEn: { gte: rango.inicio, lt: rango.fin } }, _sum: { valor: true }, _count: true }),
+    ]);
+    return {
+      ...(await calcularReporte(rango)),
+      anterior: { total: previo._sum.total ?? 0, ventas: previo._count },
+      abonos: {
+        total: abonos.reduce((s, a) => s + (a._sum.monto ?? 0), 0),
+        cantidad: abonos.reduce((s, a) => s + a._count, 0),
+        porMetodo: abonos.map((a) => ({ metodo: a.metodo, total: a._sum.monto ?? 0 })),
+      },
+      gastos: { total: gastos._sum.valor ?? 0, cantidad: gastos._count },
+    };
   });
 
   // Exportación a CSV (Excel): "resumen" replica la pantalla; "detalle" trae una fila por
@@ -279,7 +295,7 @@ async function calcularReporte({ desde, hasta, inicio, fin }: Rango) {
     };
 }
 
-const METODOS: Record<string, string> = { EFECTIVO: 'Efectivo', TARJETA: 'Tarjeta', TRANSFERENCIA: 'Transferencia', MIXTO: 'Mixto' };
+const METODOS: Record<string, string> = { EFECTIVO: 'Efectivo', TARJETA: 'Tarjeta', TRANSFERENCIA: 'Transferencia', MIXTO: 'Mixto', ABONO: 'Abonos previos' };
 const pesos = (n: number) => '$' + n.toLocaleString('es-CO');
 const fmtDia = new Intl.DateTimeFormat('en-CA', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit' });
 const fmtHora = new Intl.DateTimeFormat('en-GB', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', hour12: false });
