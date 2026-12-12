@@ -315,7 +315,7 @@ await admin('POST', `/api/ventas/${sinCocina.d.id}/anular`, { motivo: 'Prueba de
 
 console.log('— Pedidos por nombre (carta → WhatsApp y POS) —');
 const nombreP = 'Laura E2E ' + nu.slice(-5);
-const lin = { restaurante: 'Delicias Frías', grupo: 'Bebidas', nombre: 'Jugo natural', cantidad: 2, precio: 9000 };
+const lin = { restaurante: 'Delicias Frías', grupo: 'Bebidas', nombre: 'Jugo natural', detalle: 'Lulo', cantidad: 2, precio: 9000 };
 // La carta lo manda con sendBeacon (texto plano, sin preflight) mientras abre WhatsApp.
 const rTxt = await fetch(B + '/api/publico/pedidos', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
   body: JSON.stringify({ cliente: nombreP, ubicacion: 'Piscina', nota: 'sin hielo', items: [lin] }) });
@@ -324,6 +324,7 @@ ok(rTxt.status === 201, 'la carta puede enviar el pedido como texto plano');
 ok((await anon('POST', '/api/publico/pedidos', { items: [lin] })).s === 400, 'pedido sin nombre → 400');
 const pvN = await pedidoDe(pTxt.id);
 ok(pvN.cliente === nombreP && pvN.mesa === "Piscina" && pvN.nota === "sin hielo", 'el pedido guarda nombre, dónde está e indicaciones');
+ok(pvN.lineas[0].detalle === 'Lulo', 'la línea guarda la opción que eligió la persona');
 const lineasDe = (p) => p.lineas.map((l) => ({ id: l.id, productoId: l.productoId ?? masaje.id }));
 const ac1 = await caja('POST', `/api/pedidos-mesa/${pTxt.id}/aceptar`, { lineas: lineasDe(pvN), domicilios: [], cuentaNombre: nombreP });
 ok(ac1.s === 200 && ac1.d.cuenta === nombreP, 'al aceptar se abre la cuenta con el nombre de quien pidió');

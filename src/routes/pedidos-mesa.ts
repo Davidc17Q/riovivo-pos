@@ -153,6 +153,7 @@ export async function rutasPedidosMesa(app: FastifyInstance) {
         restaurante: typeof it.restaurante === 'string' ? it.restaurante.trim().slice(0, 60) : '',
         grupo: texto(it.grupo, 'Grupo', 1, 80),
         nombre: texto(it.nombre, 'Producto', 1, 120),
+        detalle: opcional(it.detalle, 'Opción', 80),
         cantidad: entero(it.cantidad, 'Cantidad', 1, 50),
         precioCarta: entero(it.precio, 'Precio', 0, 10_000_000),
       };

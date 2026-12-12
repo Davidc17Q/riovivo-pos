@@ -574,3 +574,4 @@ main { max-width: none; }
 #vista-gastos tr.anulada td { opacity: .6; }
 #vista-gastos td.acciones { white-space: nowrap; }
 #vista-gastos td.acciones .btn { margin-left: 4px; }
+.detalle-carta { color: var(--acento, #0e6670); }

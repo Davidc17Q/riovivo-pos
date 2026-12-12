@@ -1019,7 +1019,7 @@ function pintarPedidos() {
           if (prod) total += prod.precio * l.cantidad;
           const marca = eleccion.has(l.id) ? '' : l.origen === 'aprendido' ? '<span class="pago-pill p-efectivo">Conocido</span>' : l.origen === 'sugerido' ? '<span class="pago-pill p-mixto">Revisa</span>' : '';
           return `<div class="linea-pedido">
-            <div><b>${l.cantidad} ×</b> ${esc(l.nombre)} <span class="tenue chico">· ${esc(l.grupo)}${l.restaurante ? ` · ${esc(l.restaurante)}` : ''} · ${cop(l.precioCarta)} en la carta</span> ${marca}</div>
+            <div><b>${l.cantidad} ×</b> ${esc(l.nombre)}${l.detalle ? ` <b class="detalle-carta">${esc(l.detalle)}</b>` : ''} <span class="tenue chico">· ${esc(l.grupo)}${l.restaurante ? ` · ${esc(l.restaurante)}` : ''} · ${cop(l.precioCarta)} en la carta</span> ${marca}</div>
             <select data-linea="${l.id}" aria-label="Producto del POS para ${esc(l.nombre)}">${opcionesProductos(elegido)}</select>
           </div>`;
         }).join('');
@@ -1056,7 +1056,7 @@ function pintarPedidos() {
   $('#titulo-atendidos').hidden = $('#panel-atendidos').hidden = atendidos.length === 0;
   $('#tabla-atendidos').innerHTML = atendidos.map((p) => `<tr>
     <td>${hora(p.creadoEn)}</td><td>${esc(quienPide(p))}${p.cliente && p.mesa ? ` <span class="tenue chico">· ${esc(p.mesa)}</span>` : ''}</td>
-    <td>${esc(p.lineas.map((l) => `${l.cantidad} × ${l.nombre}`).join(', '))}</td>
+    <td>${esc(p.lineas.map((l) => `${l.cantidad} × ${l.nombre}${l.detalle ? ` (${l.detalle})` : ''}`).join(', '))}</td>
     <td>${p.estado === 'ACEPTADO' ? '<span class="pago-pill p-efectivo">Cargado a la cuenta</span>' : '<span class="pago-pill p-anulada">Rechazado</span>'}</td></tr>`).join('');
 }
 
