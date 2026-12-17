@@ -1,5 +1,6 @@
 // Prueba de punta a punta contra el servidor en marcha (npm run dev) con los datos del seed.
 // Uso: npm run test:e2e   (crea un producto y un vendedor de prueba y los deja inactivos)
+import { gunzipSync } from 'node:zlib';
 const B = process.env.POS_URL || 'http://localhost:3100';
 let fallas = 0;
 const ok = (c, m, extra = '') => { console.log(`${c ? 'OK   ' : 'FALLA'} ${m} ${extra}`); if (!c) fallas++; };
@@ -457,6 +458,18 @@ ok((await otro('GET', `/api/clientes?desde=${hoy}&hasta=${hoy}`)).s === 403 && (
 ok((await admin('GET', `/api/clientes/exportar?desde=${hoy}&hasta=${hoy}`)).t.includes(legible), 'exporta los clientes a Excel');
 await admin('DELETE', `/api/clientes/${fl.id}`);
 ok((await otro('GET', `/api/ventas/${vCel.d.id}`)).d.cliente === null && !(await clientesHoy()).some((c) => c.id === fl.id), 'borrar el celular conserva las ventas');
+}
+
+console.log('— Copia de seguridad —');
+ok((await caja('GET', '/api/copia')).s === 403 && (await anon('GET', '/api/copia')).s === 401, 'solo un administrador descarga la copia');
+{
+  const entrar = await fetch(B + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ usuario: 'admin', clave: 'admin1234' }) });
+  const r = await fetch(B + '/api/copia', { headers: { cookie: entrar.headers.get('set-cookie').split(';')[0] } });
+  const lineas = gunzipSync(Buffer.from(await r.arrayBuffer())).toString().trim().split('\n').map((l) => JSON.parse(l));
+  const fin = lineas.at(-1);
+  ok(r.status === 200 && fin.fin && Object.values(fin.filas).reduce((a, b) => a + b, 0) === lineas.length - 2, 'la copia está completa: trae las filas que dice');
+  ok(lineas.some((l) => l.t === 'Venta' && l.f.id === r1.d.id), 'la copia incluye la última venta');
+  ok(lineas.filter((l) => l.t === 'Usuario').every((l) => l.f.claveHash === '!'), 'la copia no lleva contraseñas');
 }
 
 console.log('— Contraseñas e ingreso —');

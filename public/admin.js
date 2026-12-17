@@ -429,9 +429,41 @@ async function cargarAjustes() {
   for (const c of document.querySelectorAll('#a-metodos input')) c.checked = a.metodosPago.includes(c.value);
   $('#a-comandas').checked = a.comandas;
   aplicarAjustes(a);
+  pintarCopia();
   $('#error-ajustes').hidden = true;
   pintarPrevia();
 }
+// Se recuerda en este equipo, para saber si hoy ya se bajó.
+function pintarCopia() {
+  let cuando = null;
+  try { cuando = localStorage.getItem('admin.copia'); } catch { /* sin almacenamiento */ }
+  $('#copia-ultima').textContent = cuando ? `Última descarga en este equipo: ${fechaHora(cuando)}` : 'Aún no se ha descargado en este equipo.';
+}
+$('#descargar-copia').onclick = async () => {
+  const boton = $('#descargar-copia');
+  boton.disabled = true;
+  boton.textContent = 'Preparando…';
+  try {
+    const r = await fetch('/api/copia').catch(() => { throw new Error('No hay conexión con el servidor. Intenta de nuevo.'); });
+    if (r.status === 401) { location.href = '/login?vencida=1'; return; }
+    if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || 'No se pudo preparar la copia');
+    // Si la descarga se corta a la mitad, falla aquí y no queda un archivo incompleto.
+    const datos = await r.blob().catch(() => { throw new Error('La descarga se cortó. Intenta de nuevo.'); });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(datos);
+    a.download = `riovivo-copia-${hoyIso()}.json.gz`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    try { localStorage.setItem('admin.copia', new Date().toISOString()); } catch { /* sin almacenamiento */ }
+    pintarCopia();
+    aviso('Copia descargada. Súbela a tu carpeta privada.');
+  } catch (err) {
+    aviso(err.message, true);
+  } finally {
+    boton.disabled = false;
+    boton.textContent = 'Descargar copia';
+  }
+};
 $('#a-resena-url').oninput = pintarPrevia;
 $('#probar-enlace').onclick = () => {
   const url = $('#a-resena-url').value.trim();

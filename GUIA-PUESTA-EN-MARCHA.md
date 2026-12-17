@@ -9,7 +9,8 @@ Dirección del POS: https://riovivo-pos.up.railway.app
 - [ ] **Repositorio privado.** GitHub → riovivo-pos → Settings → Danger Zone → Change visibility.
       Después confirma que Railway sigue conectado al repositorio.
 - [ ] **Copias de seguridad.** Railway → servicio Postgres → Backups: activa la copia diaria y crea una manual.
-      Si tu plan no muestra esa opción, hay que resolverlo antes de depender del POS.
+      Con o sin esa opción, descarga también la copia del POS cada noche (Administración → Ajustes → "Descargar copia").
+- [ ] **Plan de Railway.** Confirma que no sea el de prueba: al acabarse el crédito, el POS se apaga.
 - [ ] **Un usuario por persona.** Nunca compartido: la caja, las ventas y los abonos quedan a nombre de quien entra.
       - `ana` (Ana, registra los abonos): ya está creada, pero **sin contraseña**. Asígnasela en "Contraseña".
       - `caja` (recepción): vende y cobra, no registra abonos.
@@ -62,7 +63,7 @@ Al terminar, abrir la caja de verdad.
 - **Durante el turno:** lo que se consume y se paga al final va a una **cuenta**, no a una venta.
 - **El celular del cliente** es opcional y con su permiso. Sirve para el comprobante y para ver en Reportes quién compra más.
 - **Al salir:** contar el efectivo, cerrar caja y salir de la sesión.
-- **El administrador, en la noche:** revisar las diferencias en Cajas y las facturas vencidas en Gastos.
+- **El administrador, en la noche:** descargar la copia y subirla a una carpeta privada de Drive (tiene celulares de clientes). Revisar las diferencias en Cajas y las facturas vencidas en Gastos.
 
 ## 5. Si algo pasa
 
@@ -78,6 +79,16 @@ Al terminar, abrir la caja de verdad.
 | "Demasiados intentos" | Esperar 10 minutos |
 | No suena un pedido | Dar un clic en la página y revisar el volumen. El pedido también llega a WhatsApp |
 | La pantalla se ve rara después de un cambio | Recargar con F5 |
+
+### Si se pierde la base de datos
+
+1. Crear una base Postgres nueva en Railway y poner su dirección pública como `DATABASE_URL` en la terminal.
+2. `npm run db:deploy` crea las tablas.
+3. `npm run copia:restaurar -- C:/ruta/riovivo-copia-AAAA-MM-DD.json.gz` carga todo y muestra una contraseña temporal de administrador.
+4. Conectar el POS a esa base, entrar y asignar contraseñas nuevas.
+
+Vuelve todo lo que había al descargar la copia; lo vendido después se pasa del papel o de WhatsApp.
+El programa no escribe en una base que ya tenga ventas.
 
 ## 6. Lo que este POS no hace
 

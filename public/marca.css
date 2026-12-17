@@ -596,3 +596,9 @@ a.btn, a.texto-btn { display: inline-flex; align-items: center; justify-content:
 .historial-cliente { display: grid; max-height: 320px; overflow-y: auto; }
 .historial-cliente > div { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--borde); font-size: .9rem; }
 .historial-cliente > div > :last-child { grid-column: 1 / -1; }
+
+/* ---------- Copia de seguridad ---------- */
+.copia { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-bottom: 16px; }
+.copia > div { flex: 1 1 320px; }
+.copia h3, .copia p { margin: 0; }
+.copia p { margin-top: 4px; max-width: 68ch; }
