@@ -2,6 +2,7 @@
 // clave (encabezado X-Operacion) y recibe lo que ya quedó registrado, en vez de crearlo otra vez.
 import type { FastifyRequest } from 'fastify';
 import type { Prisma } from '@prisma/client';
+import { registrar } from './eventos';
 
 export async function unaVez<T extends { id: number }>(
   tx: Prisma.TransactionClient,
@@ -15,6 +16,7 @@ export async function unaVez<T extends { id: number }>(
   // Dos envíos a la vez: el segundo espera aquí hasta que el primero termine.
   const nueva = await tx.$executeRaw`INSERT INTO "Operacion" (clave) VALUES (${clave}) ON CONFLICT DO NOTHING`;
   if (!nueva) {
+    registrar('reintento', { usuarioId: req.usuario!.id, ruta: `${req.method} ${req.routeOptions.url}`, mensaje: 'Se repitió un envío y no se duplicó' });
     const { refId } = await tx.operacion.findUniqueOrThrow({ where: { clave } });
     return { ...(await releer(refId!)), repetida: true };
   }

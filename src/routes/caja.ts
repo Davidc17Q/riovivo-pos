@@ -42,7 +42,7 @@ async function resumenCaja(db: Db, cajaId: number) {
  * Caja con su cuadre. Abierta: totales en vivo. Cerrada: los valores guardados al cierre,
  * más lo anulado después (que ya no cambia el cierre, pero debe quedar a la vista).
  */
-async function conCuadre<T extends SesionCaja>(db: Db, caja: T) {
+export async function conCuadre<T extends SesionCaja>(db: Db, caja: T) {
   const vivo = await resumenCaja(db, caja.id);
   const cerrada = caja.estado === 'CERRADA';
   const tras = cerrada && caja.cerradaEn

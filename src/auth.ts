@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import type { Rol } from '@prisma/client';
 import { prisma } from './db';
+import { registrar } from './eventos';
 import { ErrorHttp, objeto } from './util';
 
 const COOKIE = 'pos_sesion';
@@ -89,11 +90,14 @@ export async function rutasAuth(app: FastifyInstance) {
     if (!u || !u.activo || !coincide) {
       anotarFallo(porEquipo);
       anotarFallo(usuario);
+      // Sin el texto escrito: a veces ponen la contraseña en el campo del usuario.
+      registrar('ingreso_fallido', { usuarioId: u?.id, mensaje: !u ? 'Usuario que no existe' : !u.activo ? 'Usuario desactivado' : 'Contraseña equivocada' });
       throw new ErrorHttp(401, 'Usuario o contraseña incorrectos');
     }
     fallos.delete(porEquipo);
 
     ponerSesion(reply, u);
+    registrar('ingreso', { usuarioId: u.id });
     return { usuario: u.usuario, nombre: u.nombre, rol: u.rol };
   });
 

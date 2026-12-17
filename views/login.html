@@ -41,7 +41,7 @@
       $('#error').hidden = true;
       try {
         await api('POST', '/api/login', { usuario: $('#usuario').value, clave: $('#clave').value });
-        location.href = '/ventas';
+        location.href = new URLSearchParams(location.search).get('ir') === 'monitor' ? '/monitor' : '/ventas';
       } catch (err) {
         $('#error').textContent = err.message;
         $('#error').hidden = false;

@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../db';
 import { soloAdmin } from '../auth';
+import { registrar } from '../eventos';
 import { ErrorHttp, objeto } from '../util';
 
 const CLAVE = 'inicioDesdeCero';
@@ -57,6 +58,7 @@ export async function rutasInicio(app: FastifyInstance) {
       // La ventana cuenta desde la primera vez.
       await tx.ajuste.upsert({ where: { clave: CLAVE }, create: { clave: CLAVE, valor: new Date().toISOString() }, update: {} });
     }, { timeout: 60_000 });
+    registrar('inicio', { usuarioId });
     return { ok: true };
   });
 }

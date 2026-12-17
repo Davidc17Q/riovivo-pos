@@ -10,7 +10,7 @@ Dirección del POS: https://riovivo-pos.up.railway.app
       Después confirma que Railway sigue conectado al repositorio.
 - [ ] **Copias de seguridad.** Railway → servicio Postgres → Backups: activa la copia diaria y crea una manual.
       Con o sin esa opción, descarga también la copia del POS cada noche (Administración → Ajustes → "Descargar copia").
-- [ ] **Plan de Railway.** Confirma que no sea el de prueba: al acabarse el crédito, el POS se apaga.
+- [x] **Plan de Railway.** Hobby. Revisa que el pago esté al día: si se cancela, el POS se apaga.
 - [ ] **Un usuario por persona.** Nunca compartido: la caja, las ventas y los abonos quedan a nombre de quien entra.
       - `ana` (Ana, registra los abonos): ya está creada, pero **sin contraseña**. Asígnasela en "Contraseña".
       - `caja` (recepción): vende y cobra, no registra abonos.
@@ -62,6 +62,13 @@ Al terminar: Ajustes → **"Empezar desde cero"** otra vez para borrar el ensayo
 - **El celular del cliente** es opcional y con su permiso. Sirve para el comprobante y para ver en Reportes quién compra más.
 - **Al salir:** contar el efectivo, cerrar caja y salir de la sesión.
 - **El administrador, en la noche:** descargar la copia y subirla a una carpeta privada de Drive (tiene celulares de clientes). Revisar las diferencias en Cajas y las facturas vencidas en Gastos.
+
+### Tu supervisión
+
+- **Monitoreo:** https://riovivo-pos.up.railway.app/monitor. Solo entra el usuario `david` con rol Administrador
+  (se cambia con la variable `MONITOR_USUARIO` en Railway). Es de solo lectura y se actualiza cada 30 segundos.
+- **Aviso si el POS se cae:** el monitoreo no puede avisar si está cerrado o si el servidor está apagado. Crea una alerta en un
+  vigilante externo (por ejemplo, UptimeRobot) que revise https://riovivo-pos.up.railway.app/salud.
 
 ## 5. Si algo pasa
 

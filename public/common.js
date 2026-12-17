@@ -113,8 +113,35 @@ function claveOperacion(firma) {
   return clave;
 }
 
+// Fallas de la página: se avisan al servidor para el monitoreo (pocas, y sin interrumpir a nadie).
+const fallasVistas = new Set();
+function avisarFalla(tipo, datos) {
+  if (location.pathname === '/login' || fallasVistas.size >= 10) return;
+  const firma = `${tipo} ${datos.mensaje ?? Date.now()}`;
+  if (fallasVistas.has(firma)) return;
+  fallasVistas.add(firma);
+  fetch('/api/falla', {
+    method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ tipo, pagina: location.pathname, ...datos }),
+  }).catch(() => {});
+}
+window.addEventListener('error', (e) => {
+  if (e.message) avisarFalla('pantalla', { mensaje: `${e.message} (${(e.filename || '').split('/').pop()}:${e.lineno})` });
+});
+window.addEventListener('unhandledrejection', (e) => {
+  const m = e.reason?.message ?? String(e.reason);
+  // Sin internet o sesión vencida ya tienen su propio aviso.
+  if (!/conexión|Sesión vencida|Failed to fetch|NetworkError|aborted/i.test(m)) avisarFalla('pantalla', { mensaje: m });
+});
+
 /** Franja fija mientras no haya conexión con el servidor. */
+let cortadaDesde = null;
 function conexion(hay) {
+  if (!hay) cortadaDesde ??= Date.now();
+  else if (cortadaDesde) {
+    avisarFalla('corte', { ms: Date.now() - cortadaDesde });
+    cortadaDesde = null;
+  }
   let el = $('#sin-conexion');
   if (hay && !el) return;
   if (!el) {

@@ -464,6 +464,32 @@ console.log('— Empezar desde cero (sin ejecutarlo) —');
 ok((await caja('POST', '/api/inicio', { frase: 'EMPEZAR DESDE CERO' })).s === 403, 'el vendedor no puede borrar los datos');
 ok((await admin('POST', '/api/inicio', { frase: 'si' })).s === 400 && (await admin('GET', '/api/inicio')).d.ventas > 0, 'sin la frase exacta no se borra nada');
 
+console.log('— Monitoreo —');
+{
+  ok((await fetch(B + '/salud').then((r) => r.json())).ok === true, '/salud responde sin sesión');
+  ok((await admin('GET', '/api/monitor')).s === 404 && (await caja('GET', '/api/monitor')).s === 404, 'nadie más ve el monitoreo, ni otros administradores');
+  ok((await admin('GET', '/monitor')).loc === '/ventas', 'otro administrador en /monitor → vuelve a ventas');
+  const datosDavid = { clave: 'clave-e2e-' + nu, activo: true };
+  let david = (await admin('GET', '/api/usuarios')).d.find((u) => u.usuario === 'david');
+  david ??= (await admin('POST', '/api/usuarios', { usuario: 'david', nombre: 'David', clave: datosDavid.clave, rol: 'ADMIN' })).d;
+  await admin('PUT', `/api/usuarios/${david.id}`, datosDavid);
+  const mon = cliente();
+  await mon('POST', '/api/login', { usuario: 'david', clave: datosDavid.clave });
+  const antes = (await mon('GET', '/api/monitor')).d;
+  // Fallas provocadas: la carta manda algo inválido, una pantalla se rompe y una venta no pasa.
+  await anon('POST', '/api/publico/pedidos', { cliente: 'E2E', items: [] });
+  await caja('POST', '/api/falla', { tipo: 'pantalla', pagina: '/ventas', mensaje: 'Falla E2E ' + nu });
+  await caja('POST', '/api/ventas', { items: [], metodoPago: 'EFECTIVO' });
+  await new Promise((r) => setTimeout(r, 400));
+  const m = (await mon('GET', '/api/monitor')).d;
+  ok(m.eventos.some((e) => e.mensaje === 'Falla E2E ' + nu && e.usuario) && m.eventos.some((e) => e.tipo === 'carta'), 'registra la falla de pantalla y el pedido que no entró');
+  ok(m.alertas.some((a) => a.nivel === 'grave' && /carta/.test(a.titulo)) && m.dias[0].fallas >= antes.dias[0].fallas + 2, 'las fallas salen como alerta y en el día');
+  ok(m.rechazos.some((r) => r.ruta === 'POST /api/ventas'), 'se ve en qué se traba el equipo');
+  ok(m.hoy.total === (await reporte()).total, 'lo vendido hoy cuadra con Reportes');
+  ok(!JSON.stringify(m).includes('claveHash'), 'no expone contraseñas');
+  await admin('PUT', `/api/usuarios/${david.id}`, { activo: false });
+}
+
 console.log('— Copia de seguridad —');
 ok((await caja('GET', '/api/copia')).s === 403 && (await anon('GET', '/api/copia')).s === 401, 'solo un administrador descarga la copia');
 {

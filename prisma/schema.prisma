@@ -418,3 +418,18 @@ model Cliente {
   ventas   Venta[]
   cuentas  Cuenta[]
 }
+
+// Bitácora técnica para el monitoreo (src/eventos.ts). Se borra sola a los 30 días.
+model Evento {
+  id        Int      @id @default(autoincrement())
+  creadoEn  DateTime @default(now()) @db.Timestamptz(3)
+  tipo      String
+  usuarioId Int?
+  ruta      String?
+  codigo    Int?
+  ms        Int?
+  mensaje   String?
+
+  @@index([creadoEn])
+  @@index([tipo, creadoEn])
+}

@@ -7,10 +7,11 @@ import { createGzip } from 'node:zlib';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../db';
 import { soloAdmin } from '../auth';
+import { registrar } from '../eventos';
 import { hoy } from '../util';
 
-// No van: control interno de migraciones y claves temporales de reintento.
-const SIN_COPIAR = ['_prisma_migrations', 'Operacion'];
+// No van: control interno de migraciones claves temporales de reintento y la bitácora técnica.
+const SIN_COPIAR = ['_prisma_migrations', 'Operacion', 'Evento'];
 
 async function* lineas(tx: Prisma.TransactionClient) {
   yield `${JSON.stringify({ copia: 'riovivo-pos', version: 1, creada: new Date().toISOString() })}\n`;
@@ -39,7 +40,7 @@ async function* lineas(tx: Prisma.TransactionClient) {
 
 export async function rutasCopia(app: FastifyInstance) {
   let enCurso = false;
-  app.get('/api/copia', { preHandler: soloAdmin }, async (_req, reply) => {
+  app.get('/api/copia', { preHandler: soloAdmin }, async (req, reply) => {
     if (enCurso) return reply.code(429).send({ error: 'Ya se está descargando una copia. Espera a que termine.' });
     enCurso = true;
     const gzip = createGzip();
@@ -48,6 +49,7 @@ export async function rutasCopia(app: FastifyInstance) {
       .$transaction((tx) => pipeline(Readable.from(lineas(tx)), gzip), {
         isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 10 * 60 * 1000,
       })
+      .then(() => registrar('copia', { usuarioId: req.usuario!.id }))
       .catch((err) => { app.log.error(err); gzip.destroy(err); })
       .finally(() => { enCurso = false; });
     return reply

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Monitoreo · Río Vivo POS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&family=Quicksand:wght@500;600;700&display=swap">
+  <link rel="icon" href="/static/img/loto.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/marca.css">
+  <link rel="stylesheet" href="/static/monitor.css">
+</head>
+<body>
+  <header class="barra">
+    <span class="marca"><img src="/static/img/loto.svg" alt=""> Río Vivo Spa <small>Monitoreo</small></span>
+    <div class="der">
+      <span class="chico" id="actualizado" role="status">Cargando…</span>
+      <button type="button" class="btn mini" id="actualizar">Actualizar</button>
+      <a href="/admin" class="chico">Administración</a>
+    </div>
+  </header>
+
+  <main class="monitor">
+    <section id="estado" class="panel estado" aria-live="polite">
+      <h2 id="estado-titulo">Revisando el POS…</h2>
+      <p class="tenue" id="estado-detalle"></p>
+      <ul class="alertas" id="alertas"></ul>
+    </section>
+
+    <section aria-label="Hoy">
+      <div class="kpis" id="kpis"></div>
+    </section>
+
+    <div class="dos">
+      <div class="pila">
+        <section class="panel">
+          <h3>Ventas por hora, hoy</h3>
+          <div id="horas"></div>
+        </section>
+        <section class="panel">
+          <h3>Sistema</h3>
+          <dl class="datos" id="sistema"></dl>
+        </section>
+      </div>
+      <div class="pila">
+        <section class="panel">
+          <h3>Quién está usando el POS</h3>
+          <ul class="filas" id="personas"></ul>
+        </section>
+        <section class="panel">
+          <h3>Cajas abiertas</h3>
+          <ul class="filas" id="cajas"></ul>
+          <h3 class="sub">Últimos cierres</h3>
+          <ul class="filas" id="cierres"></ul>
+        </section>
+      </div>
+    </div>
+
+    <section class="panel tabla-caja">
+      <h3>Últimos 7 días</h3>
+      <table>
+        <thead><tr><th>Día</th><th class="num">Ventas</th><th class="num">Total</th><th class="num">Pedidos de la carta</th><th class="num">Demora en atenderlos</th><th class="num">Fallas</th></tr></thead>
+        <tbody id="dias"></tbody>
+      </table>
+    </section>
+
+    <div class="dos">
+      <section class="panel tabla-caja">
+        <h3>Últimas ventas</h3>
+        <table>
+          <thead><tr><th>Venta</th><th>Quién</th><th class="num">Total</th></tr></thead>
+          <tbody id="ventas"></tbody>
+        </table>
+      </section>
+      <section class="panel">
+        <h3>Dónde se traba el equipo</h3>
+        <p class="tenue chico nota">Avisos que el POS mostró en 7 días. Si uno se repite mucho, hay algo por explicar o mejorar.</p>
+        <ul class="filas" id="rechazos"></ul>
+        <h3 class="sub">Anuladas hoy</h3>
+        <ul class="filas" id="anuladas"></ul>
+      </section>
+    </div>
+
+    <section class="panel" id="bitacora">
+      <div class="cabecera-bitacora">
+        <h3>Bitácora</h3>
+        <label class="check"><input type="checkbox" id="solo-fallas"> Solo fallas</label>
+      </div>
+      <ul class="filas" id="eventos"></ul>
+    </section>
+  </main>
+
+  <script src="/static/common.js"></script>
+  <script src="/static/monitor.js"></script>
+</body>
+</html>
