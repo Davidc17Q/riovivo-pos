@@ -340,12 +340,12 @@ async function csvDetalle({ inicio, fin }: Rango): Promise<string> {
       v.id, fmtDia.format(v.creadaEn), fmtHora.format(v.creadaEn), v.usuario.nombre,
       v.metodoPago === 'MIXTO' ? v.pagos.map((p) => `${METODOS[p.metodo]} ${pesos(p.monto)}`).join(' + ') : METODOS[v.metodoPago],
       v.referencia, v.estado === 'ACTIVA' ? 'Activa' : 'Anulada', i.nombre, i.producto.categoria, i.cantidad, i.precioUnitario,
-      i.totalLinea, v.subtotal, v.descuento, v.total, v.motivoAnulacion,
+      i.totalLinea, v.subtotal, v.descuento, v.total, v.motivoAnulacion, i.precioNormal,
     ]),
   );
   return csv([
     ['N.º venta', 'Fecha', 'Hora', 'Vendedor', 'Método de pago', 'Referencia', 'Estado', 'Producto', 'Categoría', 'Cantidad',
-      'Precio unitario', 'Total línea', 'Subtotal de la venta', 'Descuento de la venta', 'Total de la venta', 'Motivo de anulación'],
+      'Precio unitario', 'Total línea', 'Subtotal de la venta', 'Descuento de la venta', 'Total de la venta', 'Motivo de anulación', 'Precio normal (si se cambió)'],
     ...filas,
   ]);
 }

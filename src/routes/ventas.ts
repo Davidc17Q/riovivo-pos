@@ -10,6 +10,7 @@ import { ErrorHttp, UN_DIA_MS, entero, fecha, hoy, idDeUrl, inicioDelDia, objeto
 
 const METODOS = ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA'] as const;
 const TOTAL_MAXIMO = 2_000_000_000; // cabe en un entero de Postgres
+export const PRECIO_MAXIMO = 100_000_000;
 
 export const conDetalle = {
   items: { orderBy: { id: 'asc' } },
@@ -61,13 +62,37 @@ export function leerItems(items: unknown): Map<number, number> {
   return cantidades;
 }
 
+/** Precios cambiados a mano en esta venta (solo los productos que traen `precio`). */
+export function leerPrecios(items: unknown): Map<number, number> {
+  const precios = new Map<number, number>();
+  for (const crudo of Array.isArray(items) ? items : []) {
+    const it = objeto(crudo);
+    if (it.precio === undefined || it.precio === null) continue;
+    precios.set(entero(it.productoId, 'Producto', 1, 999_999_999), entero(it.precio, 'Precio', 0, PRECIO_MAXIMO));
+  }
+  return precios;
+}
+
+/**
+ * Bajar el precio es otra forma de descontar: un vendedor llega hasta el mismo tope (Ajustes).
+ * `base` es lo que valdría sin rebajas.
+ */
+export async function exigirTope(rol: string, rebaja: number, base: number) {
+  if (rebaja <= 0 || rol === 'ADMIN') return;
+  const { descuentoMaxVendedor } = await leerAjustes();
+  if (rebaja * 100 > base * descuentoMaxVendedor) {
+    throw new ErrorHttp(403, `Los descuentos y rebajas de precio de más del ${descuentoMaxVendedor} % los hace un administrador`);
+  }
+}
+
 /**
  * Registra una venta dentro de una transacción: caja abierta, precios de la base, pagos e inventario.
  * `abonado` es lo que la cuenta ya tenía pagado con abonos: solo se cobra el resto.
+ * `precios` son los cambiados a mano; los de una cuenta ya pasaron el tope al cambiarlos (`preciosRevisados`).
  */
 export async function crearVenta(
   tx: Tx, usuarioId: number, cantidades: Map<number, number>, pago: Pago, referencia: string | null, rol: string, abonado = 0,
-  clienteId: number | null = null,
+  clienteId: number | null = null, precios = new Map<number, number>(), preciosRevisados = false,
 ) {
   const { pagosPedidos, metodoSimple, recibido, descuento, motivoDescuento, esperado } = pago;
   // Orden fijo de ids: dos cajas vendiendo lo mismo no se bloquean entre sí.
@@ -82,25 +107,23 @@ export async function crearVenta(
   const productos = await tx.producto.findMany({ where: { id: { in: ids } } });
   const porId = new Map(productos.map((p) => [p.id, p]));
   let subtotal = 0;
+  let rebajas = 0;
   const lineas = ids.map((id) => {
     const p = porId.get(id);
     if (!p || !p.activo || !p.seVende) throw new ErrorHttp(400, 'Hay un producto que ya no está disponible');
     const cantidad = cantidades.get(id)!;
-    // El precio sale de la base, nunca del navegador.
-    const totalLinea = p.precio * cantidad;
+    // El precio sale de la base; si se cambió a mano, la línea guarda también el normal.
+    const precio = precios.get(id) ?? p.precio;
+    const totalLinea = precio * cantidad;
     subtotal += totalLinea;
-    return { productoId: id, nombre: p.nombre, precioUnitario: p.precio, cantidad, totalLinea };
+    rebajas += Math.max(0, p.precio - precio) * cantidad;
+    return { productoId: id, nombre: p.nombre, precioUnitario: precio, precioNormal: precio === p.precio ? null : p.precio, cantidad, totalLinea };
   });
   if (subtotal > TOTAL_MAXIMO) throw new ErrorHttp(400, 'El total supera el máximo permitido');
   if (descuento > subtotal) throw new ErrorHttp(400, 'El descuento no puede ser mayor que el subtotal');
   // Todo descuento lleva motivo; por encima del tope (Ajustes) solo lo da un administrador.
   if (descuento > 0 && !motivoDescuento) throw new ErrorHttp(400, 'Escribe el motivo del descuento');
-  if (descuento > 0 && rol !== 'ADMIN') {
-    const { descuentoMaxVendedor } = await leerAjustes();
-    if (descuento * 100 > subtotal * descuentoMaxVendedor) {
-      throw new ErrorHttp(403, `Los descuentos de más del ${descuentoMaxVendedor} % los hace un administrador`);
-    }
-  }
+  if (descuento > 0 || !preciosRevisados) await exigirTope(rol, descuento + rebajas, subtotal + rebajas);
   const total = subtotal - descuento;
   if (abonado > total) {
     throw new ErrorHttp(409, 'Los abonos superan el total de la cuenta. Agrega los consumos que faltan o pide a un administrador que anule un abono.');
@@ -178,7 +201,7 @@ export async function rutasVentas(app: FastifyInstance) {
     const usuarioId = req.usuario!.id;
     // Venta, líneas y descuento de inventario: todo o nada.
     const venta = await prisma.$transaction((tx) => unaVez(tx, req, async () => {
-      const v = await crearVenta(tx, usuarioId, cantidades, pago, referencia, req.usuario!.rol, 0, await clienteDe(tx, celular, referencia));
+      const v = await crearVenta(tx, usuarioId, cantidades, pago, referencia, req.usuario!.rol, 0, await clienteDe(tx, celular, referencia), leerPrecios(b.items));
       await crearComandas(tx, { usuarioId, referencia, ventaId: v.id, cantidades });
       return v;
     }, (id) => tx.venta.findUniqueOrThrow({ where: { id }, include: conDetalle })));

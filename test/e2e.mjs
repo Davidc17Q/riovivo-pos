@@ -302,6 +302,33 @@ ok((await otro('POST', '/api/ventas', { items: unoM, metodoPago: 'EFECTIVO', des
 const dOk = await otro('POST', '/api/ventas', { items: unoM, metodoPago: 'EFECTIVO', descuento: Math.floor(M * 0.1), motivoDescuento: 'Cliente frecuente' });
 ok(dOk.s === 201 && dOk.d.motivoDescuento === 'Cliente frecuente', 'vendedor dentro del tope, con motivo, queda registrado');
 await admin('POST', `/api/ventas/${dOk.d.id}/anular`, { motivo: 'Prueba de descuentos' });
+
+console.log('— Precio cambiado en la venta —');
+{
+  const con = (precio, cantidad = 1) => [{ productoId: masaje.id, cantidad, precio }];
+  const limite = Math.ceil(M * 0.9);
+  ok((await otro('POST', '/api/ventas', { items: con(limite - 1000), metodoPago: 'EFECTIVO' })).s === 403, 'vendedor bajando el precio más del tope → 403');
+  ok((await otro('POST', '/api/ventas', { items: con(limite), metodoPago: 'EFECTIVO', descuento: 1000, motivoDescuento: 'Doble rebaja' })).s === 403, 'precio al mínimo más descuento también cuenta para el tope → 403');
+  ok((await otro('POST', '/api/ventas', { items: con(-1), metodoPago: 'EFECTIVO' })).s === 400, 'precio negativo → 400');
+  const sube = await otro('POST', '/api/ventas', { items: con(M + 5000, 2), metodoPago: 'EFECTIVO', totalEsperado: (M + 5000) * 2 });
+  ok(sube.s === 201 && sube.d.total === (M + 5000) * 2 && sube.d.items[0].precioNormal === M, 'precio más alto: cobra el nuevo y guarda el normal');
+  const normal = await otro('POST', '/api/ventas', { items: con(M), metodoPago: 'EFECTIVO' });
+  ok(normal.s === 201 && normal.d.items[0].precioNormal === null, 'con el precio del catálogo no queda marcada');
+  ok((await admin('GET', '/api/productos?todos=1')).d.find((p) => p.id === masaje.id).precio === M, 'el precio del catálogo no cambia');
+
+  const c = (await otro('POST', '/api/cuentas', { nombre: 'Precio ' + nu, items: con(M + 2000, 2) })).d;
+  ok(c.total === (M + 2000) * 2, 'la cuenta se abre con el precio cambiado');
+  const ruta = `/api/cuentas/${c.id}/items/${masaje.id}`;
+  ok((await otro('PUT', ruta, { precio: 1000 })).s === 403, 'vendedor sobre el tope en una cuenta → 403');
+  ok((await admin('PUT', ruta, { precio: 1000 })).d.total === 2000, 'un administrador sí puede, sin tocar la cantidad');
+  ok((await otro('PUT', ruta, { cantidad: 3 })).d.total === 3000, 'cambiar la cantidad conserva el precio');
+  ok((await otro('PUT', ruta, { precio: null })).d.total === M * 3, 'volver al precio normal');
+  await admin('PUT', ruta, { precio: 1000 });
+  ok((await otro('POST', `/api/cuentas/${c.id}/cobrar`, { metodoPago: 'EFECTIVO', descuento: 100, motivoDescuento: 'Extra' })).s === 403, 'vendedor no suma otro descuento a un precio ya rebajado');
+  const v = await otro('POST', `/api/cuentas/${c.id}/cobrar`, { metodoPago: 'EFECTIVO', totalEsperado: 3000 });
+  ok(v.s === 201 && v.d.total === 3000 && v.d.items[0].precioNormal === M, 'el vendedor cobra el precio que autorizó el administrador');
+  for (const id of [sube.d.id, normal.d.id, v.d.id]) await admin('POST', `/api/ventas/${id}/anular`, { motivo: 'Prueba de precios' });
+}
 const rep2 = (await admin('GET', `/api/reportes?desde=${hoy}&hasta=${hoy}`)).d;
 ok(rep2.anterior && typeof rep2.anterior.total === 'number' && typeof rep2.anterior.ventas === 'number', 'reportes trae la comparación con el período anterior');
 

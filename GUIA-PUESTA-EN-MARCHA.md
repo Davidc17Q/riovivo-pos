@@ -78,6 +78,7 @@ Al terminar: Ajustes → **"Empezar desde cero"** otra vez para borrar el ensayo
 | "No sabemos si quedó guardado" | Repetir igual. Si ya había quedado, avisa y no lo registra dos veces |
 | Sin internet un buen rato | Anotar en papel hora, productos, total y método de pago. Pasarlo al POS cuando vuelva |
 | "El total cambió" | Alguien cargó algo a esa cuenta o cambió un precio. Revisar y cobrar de nuevo |
+| Hay que cobrar otro precio | En la venta o cuenta, toca el precio del producto (lápiz) y escribe el nuevo. Solo cambia ahí. Recepción puede bajarlo hasta el tope de descuento de Ajustes; más, un administrador |
 | Se cobró algo equivocado | Solo un administrador: Ventas del día → ticket → Anular, y registrar la correcta |
 | "Esta caja quedó abierta de otro día" | Cerrarla con su conteo y abrir una nueva |
 | Olvidó la contraseña | Administrador: Usuarios → Contraseña |

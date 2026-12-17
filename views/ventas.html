@@ -288,6 +288,22 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-precio" aria-labelledby="titulo-precio">
+    <form id="form-precio">
+      <h2 id="titulo-precio">Cambiar precio</h2>
+      <p style="margin:0"><b id="producto-precio"></b><br><span class="tenue">Precio normal: <span id="precio-catalogo"></span> por unidad</span></p>
+      <label for="precio-nuevo">Precio por unidad en esta venta</label>
+      <input type="text" id="precio-nuevo" inputmode="numeric" autocomplete="off" aria-describedby="tope-precio">
+      <p class="tenue chico" id="tope-precio" style="margin:0" hidden></p>
+      <p class="error" id="error-precio" role="alert" hidden></p>
+      <button type="button" class="texto-btn" id="precio-original" style="justify-self:start">Volver al precio normal</button>
+      <div class="botones">
+        <button type="button" class="btn" id="cancelar-precio">Cancelar</button>
+        <button class="btn primario" id="ok-precio">Guardar precio</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="dlg-abono">
     <form id="form-abono">
       <h2 id="titulo-abono">Registrar abono</h2>

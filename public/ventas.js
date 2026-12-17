@@ -1,6 +1,7 @@
 // Área de ventas: armar la venta, registrarla, ver el ticket y las ventas del día.
 let productos = [];
 const carrito = new Map(); // productoId → cantidad
+const precios = new Map(); // productoId → precio cambiado a mano en esta venta
 let categoria = 'Todas';
 let metodo = 'EFECTIVO';
 let dividir = false; // pago repartido entre varios métodos
@@ -12,9 +13,10 @@ let caja = null; // caja abierta de este usuario (null = no puede vender)
 let ventaEnTicket = null;
 
 const porId = (id) => productos.find((p) => p.id === id);
+const precioDe = (id) => precios.get(id) ?? porId(id).precio;
 
 // Campos de dinero con separador de miles: se registran antes que sus demás manejadores.
-for (const el of document.querySelectorAll('#recibido, [data-parte], #descuento, #base-inicial, #contado, #monto-abono')) campoPesos(el);
+for (const el of document.querySelectorAll('#recibido, [data-parte], #descuento, #base-inicial, #contado, #monto-abono, #precio-nuevo')) campoPesos(el);
 
 // Orden de las categorías en caja: primero el spa, luego la comida. Las demás, al final.
 const PRIORIDAD = ['Experiencias', 'Para dos', 'Catering', 'Restaurante', 'Asados y picadas', 'Heladería', 'Bebidas'];
@@ -107,7 +109,7 @@ function guardarVenta() {
   if (!recuperada) return;
   try {
     if (cuentaActiva || !carrito.size) localStorage.removeItem(claveVenta());
-    else localStorage.setItem(claveVenta(), JSON.stringify({ items: [...carrito], referencia: $('#referencia').value, celular: $('#celular').value, en: Date.now() }));
+    else localStorage.setItem(claveVenta(), JSON.stringify({ items: [...carrito], precios: [...precios], referencia: $('#referencia').value, celular: $('#celular').value, en: Date.now() }));
   } catch { /* sin almacenamiento */ }
 }
 function recuperarVenta() {
@@ -116,6 +118,7 @@ function recuperarVenta() {
     const g = JSON.parse(localStorage.getItem(claveVenta()) || 'null');
     if (!g || cuentaActiva || carrito.size || Date.now() - g.en > 12 * 3600 * 1000) return;
     for (const [id, cant] of g.items) if (porId(id)) carrito.set(id, cant);
+    for (const [id, precio] of g.precios ?? []) if (carrito.has(id)) precios.set(id, precio);
     $('#referencia').value = g.referencia ?? '';
     $('#celular').value = g.celular ?? '';
     buscarCliente();
@@ -132,7 +135,7 @@ async function cargarProductos() {
   productos.sort((a, b) => orden.get(a.categoria) - orden.get(b.categoria)); // estable: conserva el orden por nombre
   // Si un producto se desactivó mientras estaba en la venta, se retira.
   if (!recuperada) recuperarVenta();
-  for (const id of carrito.keys()) if (!porId(id)) carrito.delete(id);
+  for (const id of carrito.keys()) if (!porId(id)) { carrito.delete(id); precios.delete(id); }
   pintarCategorias();
   pintarProductos();
   pintarCarrito();
@@ -177,7 +180,7 @@ function cambiar(id, delta) {
   const nueva = (carrito.get(id) ?? 0) + delta;
   if (p.controlaStock && nueva > p.stock) return aviso(`Solo quedan ${p.stock} de ${p.nombre}`, true);
   if (cuentaActiva) return cambiarEnCuenta(id, delta);
-  if (nueva <= 0) carrito.delete(id);
+  if (nueva <= 0) { carrito.delete(id); precios.delete(id); }
   else carrito.set(id, Math.min(nueva, 9999));
   pintarProductos();
   pintarCarrito();
@@ -185,7 +188,7 @@ function cambiar(id, delta) {
 
 function calcular() {
   let subtotal = 0;
-  for (const [id, cant] of carrito) subtotal += porId(id).precio * cant;
+  for (const [id, cant] of carrito) subtotal += precioDe(id) * cant;
   const valor = $('#bloque-descuento').hidden ? 0 : (leerPesos($('#descuento')) ?? 0);
   const descuento = $('#tipo-descuento').value === 'porcentaje'
     ? Math.round((subtotal * Math.min(valor, 100)) / 100)
@@ -251,14 +254,16 @@ function pintarCarrito() {
     ? [...carrito].map(([id, cant]) => {
         const p = porId(id);
         return `<div class="linea">
-          <b>${esc(p.nombre)}</b><span class="num">${cop(p.precio * cant)}</span>
+          <b>${esc(p.nombre)}</b><span class="num">${cop(precioDe(id) * cant)}</span>
           <span class="cant">
             <button type="button" data-id="${id}" data-delta="-1" aria-label="Quitar uno de ${esc(p.nombre)}">−</button>
             <span>${cant}</span>
             <button type="button" data-id="${id}" data-delta="1" aria-label="Agregar uno de ${esc(p.nombre)}">+</button>
-            <span class="tenue chico">× ${cop(p.precio)}</span>
+            <button type="button" class="precio-linea" data-precio="${id}" aria-label="Cambiar el precio de ${esc(p.nombre)}, ahora ${cop(precioDe(id))}">× ${cop(precioDe(id))}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16Z"/></svg></button>
           </span>
           <button type="button" class="texto-btn" data-id="${id}" data-delta="-9999" aria-label="Quitar ${esc(p.nombre)} de la venta">Quitar</button>
+          ${precioDe(id) === p.precio ? '' : `<span class="precio-normal tenue chico">Precio normal: ${cop(p.precio)}</span>`}
         </div>`;
       }).join('')
     : '<p class="vacio">Toca un producto para agregarlo.</p>';
@@ -340,7 +345,7 @@ async function registrarCobro() {
       ? await api('POST', `/api/cuentas/${cuentaActiva.id}/cobrar`, pago)
       : await api('POST', '/api/ventas', {
           ...pago,
-          items: [...carrito].map(([productoId, cantidad]) => ({ productoId, cantidad })),
+          items: itemsCarrito(),
           referencia: $('#referencia').value.trim(),
         });
     contarFrecuentes(venta);
@@ -413,7 +418,7 @@ function pintarFrecuentes() {
 }
 
 // ---------- Cuentas abiertas ----------
-const itemsCarrito = () => [...carrito].map(([productoId, cantidad]) => ({ productoId, cantidad }));
+const itemsCarrito = () => [...carrito].map(([productoId, cantidad]) => ({ productoId, cantidad, ...(precios.has(productoId) ? { precio: precios.get(productoId) } : {}) }));
 
 /** Pone la cuenta en el panel de venta: sus consumos se ven como el carrito. */
 function usarCuenta(c) {
@@ -424,12 +429,14 @@ function usarCuenta(c) {
   }
   cuentaActiva = c;
   carrito.clear();
+  precios.clear();
   for (const i of c.items) {
     // Producto creado o con precio cambiado después de abrir esta página.
     const p = porId(i.productoId);
     if (p) p.precio = i.producto.precio;
     else productos.push({ ...i.producto, id: i.productoId, controlaStock: false, stock: 0 });
     carrito.set(i.productoId, i.cantidad);
+    if (i.precio !== null) precios.set(i.productoId, i.precio);
   }
   pintarProductos();
   pintarCarrito();
@@ -454,6 +461,55 @@ function cambiarEnCuenta(productoId, delta) {
     }
   });
 }
+
+// ---------- Cambiar el precio de un producto solo en esta venta o cuenta ----------
+let precioId = null;
+function dialogoPrecio(id) {
+  const p = porId(id);
+  precioId = id;
+  $('#producto-precio').textContent = p.nombre;
+  $('#precio-catalogo').textContent = cop(p.precio);
+  ponerPesos($('#precio-nuevo'), precioDe(id));
+  $('#precio-original').hidden = precioDe(id) === p.precio;
+  const max = ajustes?.descuentoMaxVendedor ?? 10;
+  $('#tope-precio').hidden = yo.rol === 'ADMIN';
+  $('#tope-precio').textContent = `Puedes bajarlo hasta ${max} % sin administrador.`;
+  $('#error-precio').hidden = true;
+  $('#ok-precio').disabled = false;
+  $('#dlg-precio').showModal();
+  $('#precio-nuevo').select();
+}
+/** Deja el precio en la venta, o en la cuenta guardada en el servidor. */
+async function guardarPrecio(nuevo) {
+  const id = precioId, p = porId(id);
+  const fallo = (texto) => { $('#error-precio').textContent = texto; $('#error-precio').hidden = false; $('#precio-nuevo').focus(); };
+  if (nuevo === null) return fallo('Escribe el precio.');
+  const max = ajustes?.descuentoMaxVendedor ?? 10;
+  if (yo.rol !== 'ADMIN' && (p.precio - nuevo) * 100 > p.precio * max) {
+    return fallo(`Lo mínimo que puedes cobrar es ${cop(Math.ceil((p.precio * (100 - max)) / 100))}. Para bajarlo más, pide a un administrador.`);
+  }
+  if (cuentaActiva) {
+    const cuenta = cuentaActiva.id;
+    $('#ok-precio').disabled = true;
+    try {
+      await enCurso; // primero se guardan las cantidades que se estén cambiando
+      const c = await api('PUT', `/api/cuentas/${cuenta}/items/${id}`, { precio: nuevo === p.precio ? null : nuevo });
+      if (cuentaActiva?.id === cuenta) usarCuenta(c);
+    } catch (err) {
+      return fallo(err.message);
+    } finally {
+      $('#ok-precio').disabled = false;
+    }
+  } else {
+    if (nuevo === p.precio) precios.delete(id);
+    else precios.set(id, nuevo);
+    pintarCarrito();
+  }
+  $('#dlg-precio').close();
+}
+$('#form-precio').onsubmit = (e) => { e.preventDefault(); guardarPrecio(leerPesos($('#precio-nuevo'))); };
+$('#precio-original').onclick = () => guardarPrecio(porId(precioId).precio);
+$('#cancelar-precio').onclick = () => $('#dlg-precio').close();
 
 // ---------- Celular del cliente ----------
 let relojCliente;
@@ -624,6 +680,7 @@ async function dialogoCuenta(modo) {
 /** Deja la venta en curso en blanco, lista para el siguiente cliente. */
 function limpiarVenta() {
   carrito.clear();
+  precios.clear();
   cuentaActiva = null;
   dividir = false;
   for (const id of ['#descuento', '#referencia', '#celular', '#recibido', '#motivo-descuento']) $(id).value = '';
@@ -738,7 +795,7 @@ function mostrarTicket(v) {
     <p class="centro tenue chico">Santa Fe de Antioquia<br>Venta N.º ${v.id} · ${esc(fechaHora(v.creadaEn))}<br>Atendió: ${esc(v.usuario.nombre)}${v.referencia ? `<br>Para: <b>${esc(v.referencia)}</b>` : ''}</p>
     <table>
       <thead><tr><th>Cant.</th><th>Detalle</th><th class="num">Valor</th></tr></thead>
-      <tbody>${v.items.map((i) => `<tr><td>${i.cantidad}</td><td>${esc(i.nombre)}<br><span class="tenue chico">${cop(i.precioUnitario)} c/u</span></td><td class="num">${cop(i.totalLinea)}</td></tr>`).join('')}</tbody>
+      <tbody>${v.items.map((i) => `<tr><td>${i.cantidad}</td><td>${esc(i.nombre)}<br><span class="tenue chico">${cop(i.precioUnitario)} c/u${i.precioNormal === null ? '' : `<span class="no-imprimir"> · precio normal ${cop(i.precioNormal)}</span>`}</span></td><td class="num">${cop(i.totalLinea)}</td></tr>`).join('')}</tbody>
     </table>
     <div class="totales">
       <div><span>Subtotal</span><span>${cop(v.subtotal)}</span></div>
@@ -897,7 +954,10 @@ $('#productos').onclick = (e) => {
 };
 $('#lineas').onclick = (e) => {
   const b = e.target.closest('button');
-  if (b) cambiar(Number(b.dataset.id), Number(b.dataset.delta));
+  if (!b) return;
+  limpiarAvisosPanel();
+  if (b.dataset.precio) dialogoPrecio(Number(b.dataset.precio));
+  else cambiar(Number(b.dataset.id), Number(b.dataset.delta));
 };
 $('#descuento').oninput = pintarCarrito;
 $('#tipo-descuento').onchange = pintarCarrito;
@@ -1045,12 +1105,13 @@ $('#metodos').onclick = (e) => {
 };
 $('#cobrar').onclick = cobrar;
 $('#vaciar').onclick = () => {
-  const antes = { items: [...carrito], referencia: $('#referencia').value, celular: $('#celular').value };
+  const antes = { items: [...carrito], precios: [...precios], referencia: $('#referencia').value, celular: $('#celular').value };
   limpiarVenta();
   aviso('Venta vaciada', false, {
     texto: 'Deshacer',
     fn: () => {
       for (const [id, cant] of antes.items) if (porId(id)) carrito.set(id, cant);
+      for (const [id, precio] of antes.precios) if (carrito.has(id)) precios.set(id, precio);
       $('#referencia').value = antes.referencia;
       $('#celular').value = antes.celular;
       pintarProductos();

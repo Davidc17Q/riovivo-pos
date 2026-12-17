@@ -8,7 +8,7 @@ import { unaVez } from '../operacion';
 import { ErrorHttp, entero, idDeUrl, objeto, opcion, texto } from '../util';
 import { leerAjustes } from './ajustes';
 import { clienteDe, leerCelular } from './clientes';
-import { conDetalle, crearVenta, leerItems, leerPago } from './ventas';
+import { PRECIO_MAXIMO, conDetalle, crearVenta, exigirTope, leerItems, leerPago, leerPrecios } from './ventas';
 import { cancelarComandas, crearComandas } from './comandas';
 
 type Tx = Prisma.TransactionClient;
@@ -29,9 +29,9 @@ const conItems = {
 
 type CuentaDb = Prisma.CuentaGetPayload<{ include: typeof conItems }>;
 
-/** Total al precio vigente (es el que se cobrará). */
+/** Total al precio vigente, o al cambiado a mano para esta cuenta (es el que se cobrará). */
 function conTotal(c: CuentaDb) {
-  const total = c.items.reduce((s, i) => s + i.producto.precio * i.cantidad, 0);
+  const total = c.items.reduce((s, i) => s + (i.precio ?? i.producto.precio) * i.cantidad, 0);
   const unidades = c.items.reduce((s, i) => s + i.cantidad, 0);
   const abonado = c.abonos.reduce((s, a) => s + a.monto, 0);
   // Saldo negativo = la persona abonó más de lo que lleva consumido.
@@ -47,11 +47,18 @@ async function cuentaAbierta(tx: Tx, id: number) {
   return c;
 }
 
+/** Precio para guardar en la cuenta: undefined no lo toca; null es el del catálogo. */
+async function precioEspecial(p: { precio: number }, precio: number | null | undefined, rol: string) {
+  if (precio === undefined || precio === null) return precio;
+  await exigirTope(rol, p.precio - precio, p.precio);
+  return precio === p.precio ? null : precio;
+}
+
 /**
  * Suma productos a la cuenta. Valida que se vendan y que, si llevan inventario, alcance hoy.
  * Lo que va a cocina o bar sale de una vez como comanda con el nombre de la cuenta.
  */
-export async function cargar(tx: Tx, cuenta: { id: number; nombre: string }, usuarioId: number, cantidades: Map<number, number>) {
+export async function cargar(tx: Tx, cuenta: { id: number; nombre: string }, usuarioId: number, cantidades: Map<number, number>, precios = new Map<number, number>(), rol = 'VENDEDOR') {
   const cuentaId = cuenta.id;
   const ids = [...cantidades.keys()];
   const productos = await tx.producto.findMany({ where: { id: { in: ids } } });
@@ -62,10 +69,11 @@ export async function cargar(tx: Tx, cuenta: { id: number; nombre: string }, usu
     const nueva = (actuales.find((a) => a.productoId === id)?.cantidad ?? 0) + cantidades.get(id)!;
     if (nueva > 9999) throw new ErrorHttp(400, 'Cantidad demasiado alta');
     if (p.controlaStock && nueva > p.stock) throw new ErrorHttp(409, `Solo quedan ${p.stock} de "${p.nombre}"`);
+    const precio = await precioEspecial(p, precios.get(id), rol);
     await tx.cuentaItem.upsert({
       where: { cuentaId_productoId: { cuentaId, productoId: id } },
-      create: { cuentaId, productoId: id, cantidad: nueva },
-      update: { cantidad: nueva },
+      create: { cuentaId, productoId: id, cantidad: nueva, precio },
+      update: { cantidad: nueva, precio },
     });
   }
   await crearComandas(tx, { usuarioId, referencia: cuenta.nombre, cuentaId, cantidades });
@@ -106,7 +114,7 @@ export async function rutasCuentas(app: FastifyInstance) {
       const repetida = await tx.cuenta.findFirst({ where: { estado: 'ABIERTA', nombre: { equals: nombre, mode: 'insensitive' } } });
       if (repetida) throw new ErrorHttp(409, `Ya hay una cuenta abierta llamada "${repetida.nombre}"`);
       const c = await tx.cuenta.create({ data: { nombre, abiertaPorId: usuarioId, clienteId: await clienteDe(tx, celular, nombre) } });
-      if (cantidades) await cargar(tx, c, usuarioId, cantidades);
+      if (cantidades) await cargar(tx, c, usuarioId, cantidades, leerPrecios(b.items), req.usuario!.rol);
       return tx.cuenta.findUniqueOrThrow({ where: { id: c.id }, include: conItems });
     }, (id) => tx.cuenta.findUniqueOrThrow({ where: { id }, include: conItems })));
     return reply.code(201).send(conTotal(cuenta));
@@ -126,34 +134,39 @@ export async function rutasCuentas(app: FastifyInstance) {
   // Cargar consumos a una cuenta abierta.
   app.post('/api/cuentas/:id/items', async (req) => {
     const id = idDeUrl(req.params);
-    const cantidades = leerItems(objeto(req.body).items);
+    const { items } = objeto(req.body);
+    const cantidades = leerItems(items);
+    const precios = leerPrecios(items);
     const usuarioId = req.usuario!.id;
     const cuenta = await prisma.$transaction((tx) => {
       const releer = () => tx.cuenta.findUniqueOrThrow({ where: { id }, include: conItems });
       return unaVez(tx, req, async () => {
-        await cargar(tx, await cuentaAbierta(tx, id), usuarioId, cantidades);
+        await cargar(tx, await cuentaAbierta(tx, id), usuarioId, cantidades, precios, req.usuario!.rol);
         return releer();
       }, releer);
     });
     return conTotal(cuenta);
   });
 
-  // Corregir la cantidad de un producto (0 lo quita).
+  // Corregir la cantidad de un producto (0 lo quita) o su precio en esta cuenta (null = el normal).
   app.put('/api/cuentas/:id/items/:productoId', async (req) => {
     const id = idDeUrl(req.params);
     const productoId = entero(Number((req.params as { productoId?: string }).productoId), 'Producto', 1, 999_999_999);
-    const cantidad = entero(objeto(req.body).cantidad, 'Cantidad', 0, 9999);
+    const b = objeto(req.body);
+    const pedida = b.cantidad === undefined && b.precio !== undefined ? undefined : entero(b.cantidad, 'Cantidad', 0, 9999);
+    const precioNuevo = b.precio === undefined || b.precio === null ? b.precio : entero(b.precio, 'Precio', 0, PRECIO_MAXIMO);
     const usuarioId = req.usuario!.id;
     const cuenta = await prisma.$transaction(async (tx) => {
       const c = await cuentaAbierta(tx, id);
       const antes = (await tx.cuentaItem.findUnique({ where: { cuentaId_productoId: { cuentaId: id, productoId } } }))?.cantidad ?? 0;
-      if (cantidad === 0) {
+      const cantidad = pedida ?? antes;
+      if (pedida === 0) {
         await tx.cuentaItem.deleteMany({ where: { cuentaId: id, productoId } });
       } else {
         const p = await tx.producto.findUnique({ where: { id: productoId } });
         if (!p) throw new ErrorHttp(404, 'Producto no encontrado');
-        if (p.controlaStock && cantidad > p.stock) throw new ErrorHttp(409, `Solo quedan ${p.stock} de "${p.nombre}"`);
-        const r = await tx.cuentaItem.updateMany({ where: { cuentaId: id, productoId }, data: { cantidad } });
+        if (p.controlaStock && cantidad > antes && cantidad > p.stock) throw new ErrorHttp(409, `Solo quedan ${p.stock} de "${p.nombre}"`);
+        const r = await tx.cuentaItem.updateMany({ where: { cuentaId: id, productoId }, data: { cantidad, precio: await precioEspecial(p, precioNuevo, req.usuario!.rol) } });
         if (r.count === 0) throw new ErrorHttp(404, 'Ese producto no está en la cuenta');
         // Si se pidió más, solo lo nuevo va a cocina; bajar la cantidad no genera comanda.
         if (cantidad > antes) await crearComandas(tx, { usuarioId, referencia: c.nombre, cuentaId: id, cantidades: new Map([[productoId, cantidad - antes]]) });
@@ -176,7 +189,8 @@ export async function rutasCuentas(app: FastifyInstance) {
       if (items.length === 0) throw new ErrorHttp(400, 'La cuenta no tiene consumos para cobrar');
       const abonos = await tx.abono.aggregate({ where: { cuentaId: id, estado: 'ACTIVO' }, _sum: { monto: true } });
       const v = await crearVenta(tx, usuarioId, new Map(items.map((i) => [i.productoId, i.cantidad])), pago, c.nombre, req.usuario!.rol, abonos._sum.monto ?? 0,
-        celular ? await clienteDe(tx, celular, c.nombre) : c.clienteId);
+        celular ? await clienteDe(tx, celular, c.nombre) : c.clienteId,
+        new Map(items.flatMap((i) => (i.precio === null ? [] : [[i.productoId, i.precio] as const]))), true);
       await tx.cuenta.update({ where: { id }, data: { estado: 'COBRADA', cerradaEn: new Date(), ventaId: v.id } });
       return v;
     }, (ventaId) => tx.venta.findUniqueOrThrow({ where: { id: ventaId }, include: conDetalle })));

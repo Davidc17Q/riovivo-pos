@@ -207,6 +207,8 @@ model VentaItem {
   producto       Producto @relation(fields: [productoId], references: [id])
   nombre         String
   precioUnitario Int
+  // Precio del catálogo en ese momento, solo si se cobró uno distinto.
+  precioNormal   Int?
   cantidad       Int
   totalLinea     Int
 
@@ -317,6 +319,8 @@ model CuentaItem {
   productoId Int
   producto   Producto @relation(fields: [productoId], references: [id])
   cantidad   Int
+  // Precio cambiado a mano para esta cuenta (nulo = el del catálogo).
+  precio     Int?
 
   @@unique([cuentaId, productoId])
 }

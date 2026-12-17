@@ -602,3 +602,13 @@ a.btn, a.texto-btn { display: inline-flex; align-items: center; justify-content:
 .copia > div { flex: 1 1 320px; }
 .copia h3, .copia p { margin: 0; }
 .copia p { margin-top: 4px; max-width: 68ch; }
+
+/* ---------- Cambiar el precio de una línea ---------- */
+.linea .cant { flex-wrap: wrap; gap: 6px; }
+.linea .cant button { flex: none; }
+.linea .cant .precio-linea {
+  display: inline-flex; align-items: center; gap: 4px; width: auto; padding: 0 8px; border-radius: 10px;
+  font-size: .85rem; font-weight: 500; color: var(--tinta); white-space: nowrap;
+}
+.precio-linea svg { width: 14px; height: 14px; color: var(--verde); }
+.precio-normal { grid-column: 1 / -1; }
