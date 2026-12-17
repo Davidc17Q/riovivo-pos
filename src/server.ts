@@ -37,7 +37,9 @@ app.decorateRequest('usuario', null);
 app.addHook('preHandler', async (req, reply) => {
   // Sin sesión: el login y lo público (la carta de las mesas envía pedidos).
   if (!req.url.startsWith('/api/') || req.url.startsWith('/api/login') || req.url.startsWith('/api/publico/')) return;
-  const u = await usuarioDeSesion(req);
+  // Solo las acciones alargan la sesión; una pantalla olvidada que se actualiza sola, no.
+  const accion = req.method !== 'GET' && !req.url.startsWith('/api/logout');
+  const u = await usuarioDeSesion(req, accion ? reply : undefined);
   if (!u) return reply.code(401).send({ error: 'Sesión no iniciada' });
   // Cocina solo usa su tablero: nada de ventas, caja, cuentas ni dinero.
   if (u.rol === 'COCINA' && !/^\/api\/(comandas|me|logout)(\/|\?|$)/.test(req.url)) {

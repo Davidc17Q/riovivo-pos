@@ -576,3 +576,7 @@ main { max-width: none; }
 #vista-gastos td.acciones { white-space: nowrap; }
 #vista-gastos td.acciones .btn { margin-left: 4px; }
 .detalle-carta { color: var(--acento, #0e6670); }
+
+/* ---------- Conexión ---------- */
+#sin-conexion { position: fixed; inset: 0 0 auto; z-index: 100; padding: 10px 16px; background: #8f2f20; color: #fff; font-weight: 700; text-align: center; }
+#sin-conexion[hidden] { display: none; }

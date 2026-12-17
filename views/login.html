@@ -31,6 +31,10 @@
   </div>
   <script src="/static/common.js"></script>
   <script>
+    if (new URLSearchParams(location.search).has('vencida')) {
+      $('#error').textContent = 'La sesión se cerró. Ingresa de nuevo para continuar donde ibas.';
+      $('#error').hidden = false;
+    }
     $('#form').onsubmit = async (e) => {
       e.preventDefault();
       $('#entrar').disabled = true;

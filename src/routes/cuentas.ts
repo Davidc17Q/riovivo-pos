@@ -4,9 +4,10 @@
 import type { FastifyInstance } from 'fastify';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../db';
+import { unaVez } from '../operacion';
 import { ErrorHttp, entero, idDeUrl, objeto, opcion, texto } from '../util';
 import { leerAjustes } from './ajustes';
-import { crearVenta, leerItems, leerPago } from './ventas';
+import { conDetalle, crearVenta, leerItems, leerPago } from './ventas';
 import { cancelarComandas, crearComandas } from './comandas';
 
 type Tx = Prisma.TransactionClient;
@@ -96,7 +97,7 @@ export async function rutasCuentas(app: FastifyInstance) {
     const nombre = nombreDe(b.nombre);
     const cantidades = b.items === undefined ? null : leerItems(b.items);
     const usuarioId = req.usuario!.id;
-    const cuenta = await prisma.$transaction(async (tx) => {
+    const cuenta = await prisma.$transaction((tx) => unaVez(tx, req, async () => {
       // Un bloqueo por nombre evita abrir dos cuentas "Cabaña 3" a la vez.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(lower(${nombre})))`;
       const repetida = await tx.cuenta.findFirst({ where: { estado: 'ABIERTA', nombre: { equals: nombre, mode: 'insensitive' } } });
@@ -104,7 +105,7 @@ export async function rutasCuentas(app: FastifyInstance) {
       const c = await tx.cuenta.create({ data: { nombre, abiertaPorId: usuarioId } });
       if (cantidades) await cargar(tx, c, usuarioId, cantidades);
       return tx.cuenta.findUniqueOrThrow({ where: { id: c.id }, include: conItems });
-    });
+    }, (id) => tx.cuenta.findUniqueOrThrow({ where: { id }, include: conItems })));
     return reply.code(201).send(conTotal(cuenta));
   });
 
@@ -113,10 +114,12 @@ export async function rutasCuentas(app: FastifyInstance) {
     const id = idDeUrl(req.params);
     const cantidades = leerItems(objeto(req.body).items);
     const usuarioId = req.usuario!.id;
-    const cuenta = await prisma.$transaction(async (tx) => {
-      const c = await cuentaAbierta(tx, id);
-      await cargar(tx, c, usuarioId, cantidades);
-      return tx.cuenta.findUniqueOrThrow({ where: { id }, include: conItems });
+    const cuenta = await prisma.$transaction((tx) => {
+      const releer = () => tx.cuenta.findUniqueOrThrow({ where: { id }, include: conItems });
+      return unaVez(tx, req, async () => {
+        await cargar(tx, await cuentaAbierta(tx, id), usuarioId, cantidades);
+        return releer();
+      }, releer);
     });
     return conTotal(cuenta);
   });
@@ -151,7 +154,7 @@ export async function rutasCuentas(app: FastifyInstance) {
     const id = idDeUrl(req.params);
     const pago = leerPago(objeto(req.body));
     const usuarioId = req.usuario!.id;
-    const venta = await prisma.$transaction(async (tx) => {
+    const venta = await prisma.$transaction((tx) => unaVez(tx, req, async () => {
       const c = await cuentaAbierta(tx, id);
       const items = await tx.cuentaItem.findMany({ where: { cuentaId: id } });
       if (items.length === 0) throw new ErrorHttp(400, 'La cuenta no tiene consumos para cobrar');
@@ -159,7 +162,7 @@ export async function rutasCuentas(app: FastifyInstance) {
       const v = await crearVenta(tx, usuarioId, new Map(items.map((i) => [i.productoId, i.cantidad])), pago, c.nombre, req.usuario!.rol, abonos._sum.monto ?? 0);
       await tx.cuenta.update({ where: { id }, data: { estado: 'COBRADA', cerradaEn: new Date(), ventaId: v.id } });
       return v;
-    });
+    }, (ventaId) => tx.venta.findUniqueOrThrow({ where: { id: ventaId }, include: conDetalle })));
     return reply.code(201).send(venta);
   });
 
@@ -175,7 +178,7 @@ export async function rutasCuentas(app: FastifyInstance) {
     const nota = typeof b.nota === 'string' && b.nota.trim() ? texto(b.nota.trim(), 'Nota', 1, 120) : null;
     const { metodosPago } = await leerAjustes();
     if (!(metodosPago as string[]).includes(metodo)) throw new ErrorHttp(400, 'Ese método de pago no está habilitado en este negocio');
-    const abono = await prisma.$transaction(async (tx) => {
+    const abono = await prisma.$transaction((tx) => unaVez(tx, req, async () => {
       await cuentaAbierta(tx, id);
       // El abono entra a la caja abierta de quien lo registra. En efectivo es obligatoria:
       // la plata va a un cajón y ese cajón tiene que cuadrar.
@@ -184,7 +187,7 @@ export async function rutasCuentas(app: FastifyInstance) {
       const cajaId = cajas[0]?.id ?? null;
       if (metodo === 'EFECTIVO' && !cajaId) throw new ErrorHttp(409, 'Para recibir un abono en efectivo, abre primero tu caja.');
       return tx.abono.create({ data: { cuentaId: id, usuarioId: yo.id, cajaId, monto, metodo, nota } });
-    });
+    }, (abonoId) => tx.abono.findUniqueOrThrow({ where: { id: abonoId } })));
     return reply.code(201).send(abono);
   });
 

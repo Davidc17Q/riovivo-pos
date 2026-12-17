@@ -99,6 +99,28 @@ function celebrar(v) {
   });
 }
 
+// La venta rápida en curso se guarda en este equipo: no se pierde si se recarga la página,
+// se cierra el navegador o se vence la sesión. (Las cuentas ya viven en el servidor.)
+let recuperada = false;
+const claveVenta = () => `ventas.enCurso.${yo.id}`;
+function guardarVenta() {
+  if (!recuperada) return;
+  try {
+    if (cuentaActiva || !carrito.size) localStorage.removeItem(claveVenta());
+    else localStorage.setItem(claveVenta(), JSON.stringify({ items: [...carrito], referencia: $('#referencia').value, en: Date.now() }));
+  } catch { /* sin almacenamiento */ }
+}
+function recuperarVenta() {
+  recuperada = true;
+  try {
+    const g = JSON.parse(localStorage.getItem(claveVenta()) || 'null');
+    if (!g || cuentaActiva || carrito.size || Date.now() - g.en > 12 * 3600 * 1000) return;
+    for (const [id, cant] of g.items) if (porId(id)) carrito.set(id, cant);
+    $('#referencia').value = g.referencia ?? '';
+    if (carrito.size) aviso('Recuperamos la venta que estaba en curso');
+  } catch { /* guardado dañado: se empieza en blanco */ }
+}
+
 async function cargarProductos() {
   const orden = new Map();
   productos = await api('GET', '/api/productos');
@@ -107,6 +129,7 @@ async function cargarProductos() {
   categorias().forEach((c, i) => orden.set(c, i));
   productos.sort((a, b) => orden.get(a.categoria) - orden.get(b.categoria)); // estable: conserva el orden por nombre
   // Si un producto se desactivó mientras estaba en la venta, se retira.
+  if (!recuperada) recuperarVenta();
   for (const id of carrito.keys()) if (!porId(id)) carrito.delete(id);
   pintarCategorias();
   pintarProductos();
@@ -151,7 +174,7 @@ function cambiar(id, delta) {
   limpiarAvisosPanel();
   const nueva = (carrito.get(id) ?? 0) + delta;
   if (p.controlaStock && nueva > p.stock) return aviso(`Solo quedan ${p.stock} de ${p.nombre}`, true);
-  if (cuentaActiva) return cambiarEnCuenta(id, Math.max(0, nueva));
+  if (cuentaActiva) return cambiarEnCuenta(id, delta);
   if (nueva <= 0) carrito.delete(id);
   else carrito.set(id, Math.min(nueva, 9999));
   pintarProductos();
@@ -221,6 +244,7 @@ function pintarPago(t) {
 }
 
 function pintarCarrito() {
+  guardarVenta();
   $('#lineas').innerHTML = carrito.size
     ? [...carrito].map(([id, cant]) => {
         const p = porId(id);
@@ -246,6 +270,8 @@ function pintarCarrito() {
   $('#valor-por-cobrar').textContent = cop(t.porCobrar);
   pintarAbonos();
   $('#sin-caja').hidden = Boolean(caja);
+  // Caja que se quedó abierta de otro día: mezclaría dos turnos en un solo cierre.
+  $('#caja-vieja').hidden = !caja || new Date(caja.abiertaEn).toLocaleDateString('en-CA', { timeZone: ZONA }) === hoyIso();
   const e = pintarPago(t);
   const pagoListo = (!dividir || e.falta === 0) && !(e.cambio !== null && e.cambio < 0);
   // Sin caja el botón no se apaga: lleva a abrirla.
@@ -273,8 +299,22 @@ function pintarCarrito() {
   for (const b of document.querySelectorAll('#metodos button')) b.setAttribute('aria-pressed', b.dataset.metodo === metodo);
 }
 
+let cobrando = false;
 async function cobrar() {
   if (!caja) return $('[data-vista=caja]').click();
+  if (cobrando) return;
+  cobrando = true;
+  try {
+    const visto = calcular().porCobrar;
+    await enCurso; // lo que se acaba de tocar en la cuenta termina de guardarse antes de cobrar
+    if (calcular().porCobrar !== visto) return mostrarErrorCobro('El total acaba de cambiar. Revísalo y cobra de nuevo.');
+    await registrarCobro();
+  } finally {
+    cobrando = false;
+  }
+}
+
+async function registrarCobro() {
   const t = calcular();
   const e = estadoPago(t.porCobrar);
   if (t.descuento > 0 && !$('#motivo-descuento').value.trim()) {
@@ -283,7 +323,9 @@ async function cobrar() {
   }
   limpiarAvisosPanel();
   $('#cobrar').disabled = true; // evita doble registro por doble toque
+  const deCuenta = cuentaActiva?.id;
   const pago = {
+    totalEsperado: t.porCobrar,
     descuento: t.descuento,
     ...(t.descuento > 0 ? { motivoDescuento: $('#motivo-descuento').value.trim() } : {}),
     ...(dividir ? { pagos: e.pagos } : { metodoPago: metodo }),
@@ -300,6 +342,7 @@ async function cobrar() {
         });
     contarFrecuentes(venta);
     limpiarVenta();
+    if (venta.repetida) aviso(`La venta N.º ${venta.id} ya había quedado registrada. No se cobró dos veces.`);
     if (sonidoVenta) tocar(CAMPANITA, 0.22);
     // Confirmación animada y luego el ticket, como en cada venta. La franja del panel queda
     // de respaldo para volver a ver o imprimir el ticket después de cerrarlo.
@@ -307,7 +350,16 @@ async function cobrar() {
     mostrarVentaLista(venta);
     mostrarTicket(venta);
   } catch (err) {
+    // Si la cuenta cambió desde otro equipo, se muestra como está ahora.
+    if (deCuenta) {
+      await api('GET', `/api/cuentas/${deCuenta}`).then((c) => {
+        if (cuentaActiva?.id !== deCuenta) return;
+        if (c.estado === 'ABIERTA') usarCuenta(c);
+        else limpiarVenta();
+      }).catch(() => {});
+    }
     mostrarErrorCobro(err.message);
+    pintarCarrito();
   }
   // Se refresca también la caja: pudo cerrarla un administrador mientras tanto.
   await Promise.all([cargarProductos(), cargarCaja(), cargarCuentas()]).catch(() => {});
@@ -364,16 +416,25 @@ const itemsCarrito = () => [...carrito].map(([productoId, cantidad]) => ({ produ
 function usarCuenta(c) {
   cuentaActiva = c;
   carrito.clear();
-  for (const i of c.items) carrito.set(i.productoId, i.cantidad);
+  for (const i of c.items) {
+    // Producto creado o con precio cambiado después de abrir esta página.
+    const p = porId(i.productoId);
+    if (p) p.precio = i.producto.precio;
+    else productos.push({ ...i.producto, id: i.productoId, controlaStock: false, stock: 0 });
+    carrito.set(i.productoId, i.cantidad);
+  }
   pintarProductos();
   pintarCarrito();
 }
 
 let enCurso = Promise.resolve();
 /** Cada toque en modo cuenta se guarda en el servidor, en orden. */
-function cambiarEnCuenta(productoId, cantidad) {
+function cambiarEnCuenta(productoId, delta) {
   const id = cuentaActiva.id;
   enCurso = enCurso.then(async () => {
+    if (cuentaActiva?.id !== id) return;
+    // La cantidad se calcula al llegar el turno: dos toques rápidos suman dos.
+    const cantidad = Math.max(0, (carrito.get(productoId) ?? 0) + delta);
     try {
       const c = carrito.has(productoId)
         ? await api('PUT', `/api/cuentas/${id}/items/${productoId}`, { cantidad })
@@ -595,7 +656,7 @@ function abrirCaja(e) {
 $('#tabla-cajas').onclick = abrirCaja;
 // Con bloque: un manejador on* que devuelve false cancela la tecla.
 $('#tabla-cajas').onkeydown = (e) => { if (e.key === 'Enter') abrirCaja(e); };
-$('#ir-caja').onclick = () => $('[data-vista=caja]').click();
+$('#ir-caja').onclick = $('#ir-cerrar-caja').onclick = () => $('[data-vista=caja]').click();
 
 function mostrarTicket(v) {
   ventaEnTicket = v;

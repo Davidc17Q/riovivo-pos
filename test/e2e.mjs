@@ -5,9 +5,9 @@ let fallas = 0;
 const ok = (c, m, extra = '') => { console.log(`${c ? 'OK   ' : 'FALLA'} ${m} ${extra}`); if (!c) fallas++; };
 function cliente() {
   let cookie = '';
-  return async (metodo, url, cuerpo) => {
+  return async (metodo, url, cuerpo, extra = {}) => {
     const r = await fetch(B + url, { method: metodo, redirect: 'manual',
-      headers: { ...(cuerpo ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) },
+      headers: { ...(cuerpo ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { cookie } : {}), ...extra },
       body: cuerpo ? JSON.stringify(cuerpo) : undefined });
     const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0];
     const t = await r.text();
@@ -380,6 +380,56 @@ ok((await admin('POST', '/api/gastos', { proveedor: 'x', concepto: 'y', valor: 1
 await admin('POST', `/api/gastos/${g1.d.id}/anular`);
 await admin('POST', `/api/gastos/${g2.d.id}/anular`);
 ok((await deAdmin(cajaAb)).cuadre.efectivoEsperado === qG.efectivoEsperado, 'anular el gasto lo saca del cuadre');
+
+console.log('— Fallas de un turno real —');
+const op = () => ({ 'X-Operacion': crypto.randomUUID() });
+const unidad = { items: [{ productoId: np.id, cantidad: 1 }], metodoPago: 'TRANSFERENCIA' };
+await admin('POST', '/api/inventario/movimientos', { productoId: np.id, tipo: 'AJUSTE', cantidad: 50 });
+const st0 = await stockDe(np.id);
+let k = op();
+const r1 = await otro('POST', '/api/ventas', unidad, k), r2 = await otro('POST', '/api/ventas', unidad, k);
+ok(r1.s === 201 && r2.d.id === r1.d.id && r2.d.repetida === true && await stockDe(np.id) === st0 - 1, 'reintento tras corte de red: una sola venta y un solo descuento de stock');
+k = op();
+const juntas = await Promise.all([1, 2, 3, 4].map(() => otro('POST', '/api/ventas', unidad, k)));
+ok(new Set(juntas.map((r) => r.d.id)).size === 1 && await stockDe(np.id) === st0 - 2, 'cuatro envíos simultáneos de la misma venta: se registra una');
+ok((await otro('POST', '/api/ventas', unidad, op())).d.id !== r1.d.id, 'dos clientes que compran lo mismo son dos ventas');
+k = op();
+ok((await otro('POST', '/api/ventas', { ...unidad, totalEsperado: 1 }, k)).s === 409, 'si el precio cambió mientras se cobraba → 409, no cobra otro total');
+ok((await otro('POST', '/api/ventas', { ...unidad, totalEsperado: 20000 }, k)).s === 201, 'un intento rechazado no gasta la clave');
+k = op();
+const nomF = 'Falla ' + nu;
+const cf = await otro('POST', '/api/cuentas', { nombre: nomF, items: unidad.items }, k);
+ok((await otro('POST', '/api/cuentas', { nombre: nomF, items: unidad.items }, k)).d.id === cf.d.id, 'reintentar abrir una cuenta devuelve la misma');
+k = op();
+await otro('POST', `/api/cuentas/${cf.d.id}/items`, { items: unidad.items }, k);
+ok((await otro('POST', `/api/cuentas/${cf.d.id}/items`, { items: unidad.items }, k)).d.total === 40000, 'reintentar un cargue a la cuenta no lo duplica');
+k = op();
+const ab1 = await admin('POST', `/api/cuentas/${cf.d.id}/abonos`, { monto: 10000, metodo: 'TRANSFERENCIA' }, k);
+const ab2 = await admin('POST', `/api/cuentas/${cf.d.id}/abonos`, { monto: 10000, metodo: 'TRANSFERENCIA' }, k);
+ok(ab1.s === 201 && ab2.d.id === ab1.d.id && (await otro('GET', `/api/cuentas/${cf.d.id}`)).d.abonado === 10000, 'reintentar un abono no lo duplica');
+ok((await admin('PUT', `/api/productos/${np.id}`, { ...np, activo: false })).s === 409, 'no se desactiva un producto que está en una cuenta abierta');
+ok((await otro('POST', `/api/cuentas/${cf.d.id}/cobrar`, { metodoPago: 'EFECTIVO', totalEsperado: 40000 })).s === 409, 'cobrar con un total viejo (no veía el abono) → 409');
+k = op();
+const co1 = await otro('POST', `/api/cuentas/${cf.d.id}/cobrar`, { metodoPago: 'EFECTIVO', totalEsperado: 30000 }, k);
+const co2 = await otro('POST', `/api/cuentas/${cf.d.id}/cobrar`, { metodoPago: 'EFECTIVO', totalEsperado: 30000 }, k);
+ok(co1.s === 201 && co2.s === 201 && co2.d.id === co1.d.id, 'reintentar el cobro de una cuenta devuelve la misma venta');
+k = op();
+const gF = { proveedor: 'E2E Doble', concepto: 'Hielo', valor: 5000 };
+const gd1 = await admin('POST', '/api/gastos', gF, k), gd2 = await admin('POST', '/api/gastos', gF, k);
+ok(gd1.d.id === gd2.d.id, 'reintentar un gasto no lo duplica');
+await admin('POST', `/api/gastos/${gd1.d.id}/anular`);
+
+console.log('— Contraseñas e ingreso —');
+const malo = cliente();
+const intento = (clave) => malo('POST', '/api/login', { usuario: nu, clave });
+for (let i = 0; i < 8; i++) await intento('equivocada-' + i);
+ok((await intento('clave-e2e-123')).s === 429, 'tras 8 intentos fallidos, ese equipo espera');
+ok((await otro('GET', '/api/me')).s === 200, 'quien ya estaba trabajando no se afecta');
+ok((await admin('PUT', `/api/usuarios/${uOtro.id}`, { clave: 'corta' })).s === 400, 'contraseña corta → 400');
+await admin('PUT', `/api/usuarios/${uOtro.id}`, { clave: 'clave-nueva-456' });
+ok((await otro('GET', '/api/me')).s === 401, 'al cambiar la contraseña se cierran las sesiones abiertas');
+// Reabre sesión desde "otro equipo" (el límite es por equipo).
+ok((await otro('POST', '/api/login', { usuario: nu, clave: 'clave-nueva-456' }, { 'X-Forwarded-For': '10.9.8.7' })).s === 200, 'ingresa con la contraseña nueva');
 await restaurarAjustes();
 
 // Limpieza: cajas cerradas, producto y usuario de prueba inactivos.

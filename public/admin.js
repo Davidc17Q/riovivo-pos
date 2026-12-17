@@ -197,7 +197,7 @@ async function cargarUsuarios() {
         : u.rol === 'COCINA' ? '<span class="tenue chico">—</span>'
         : `<label class="check chico"><input type="checkbox" data-abonar="${u.id}" ${u.puedeAbonar ? 'checked' : ''}> Puede abonar</label>`}</td>
       <td><span class="etiqueta ${u.activo ? '' : 'gris'}">${u.activo ? 'Activo' : 'Inactivo'}</span></td>
-      <td class="acciones">${u.id === yo.id
+      <td class="acciones"><button class="btn mini" data-clave="${u.id}">Contraseña</button> ${u.id === yo.id
         ? '<span class="tenue chico">Tu usuario</span>'
         : `<button class="btn mini" data-usuario="${u.id}">${u.activo ? 'Desactivar' : 'Activar'}</button>`}</td></tr>`).join('');
 }
@@ -217,7 +217,22 @@ $('#tabla-usuarios').onchange = async (e) => {
     aviso(err.message, true);
   }
 };
+let usuarioClave = null;
+alEnviar($('#dlg-clave'), async () => {
+  if ($('#c-clave').value !== $('#c-clave2').value) throw new Error('Las dos contraseñas no coinciden');
+  await api('PUT', `/api/usuarios/${usuarioClave.id}`, { clave: $('#c-clave').value });
+  if (usuarioClave.id === yo.id) { location.href = '/login'; return; }
+  aviso(`Contraseña de ${usuarioClave.nombre} cambiada`);
+});
 $('#tabla-usuarios').onclick = async (e) => {
+  const c = e.target.closest('[data-clave]');
+  if (c) {
+    usuarioClave = usuarios.find((x) => x.id === Number(c.dataset.clave));
+    $('#form-clave').reset();
+    $('#titulo-clave').textContent = `Contraseña de ${usuarioClave.nombre}`;
+    $('#nota-clave').textContent = usuarioClave.id === yo.id ? 'Después tendrás que ingresar de nuevo.' : 'Si tiene el POS abierto, tendrá que ingresar de nuevo.';
+    return abrir($('#dlg-clave'));
+  }
   const b = e.target.closest('button[data-usuario]');
   const u = b && usuarios.find((x) => x.id === Number(b.dataset.usuario));
   if (!u) return;

@@ -101,17 +101,71 @@ function diaLargo(dia) {
   });
 }
 
+// Envíos que quedaron en duda (se cayó el internet antes de la respuesta): si se repite lo mismo,
+// va con la misma clave y el servidor no lo registra dos veces.
+const enDuda = new Map();
+const DUDA_MS = 10 * 60 * 1000;
+function claveOperacion(firma) {
+  const d = enDuda.get(firma);
+  if (d && Date.now() - d.desde < DUDA_MS) return d.clave;
+  const clave = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  enDuda.set(firma, { clave, desde: Date.now() });
+  return clave;
+}
+
+/** Franja fija mientras no haya conexión con el servidor. */
+function conexion(hay) {
+  let el = $('#sin-conexion');
+  if (hay && !el) return;
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'sin-conexion';
+    el.setAttribute('role', 'alert');
+    el.textContent = 'Sin conexión. No cierres ni recargues esta página: lo que estás haciendo sigue aquí.';
+    document.body.append(el);
+  }
+  el.hidden = hay;
+}
+window.addEventListener('offline', () => conexion(false));
+
 async function api(metodo, url, cuerpo) {
-  const r = await fetch(url, {
-    method: metodo,
-    headers: cuerpo ? { 'Content-Type': 'application/json' } : undefined,
-    body: cuerpo ? JSON.stringify(cuerpo) : undefined,
-  });
+  const firma = metodo === 'POST' ? `${url} ${JSON.stringify(cuerpo ?? null)}` : null;
+  const sinRespuesta = () => {
+    conexion(false);
+    return new Error(firma && url !== '/api/login'
+      ? 'Se cortó la conexión y no sabemos si quedó guardado. Cuando vuelva, repite lo mismo sin cambiar nada: no se registra dos veces.'
+      : 'No hay conexión con el servidor. Revisa el internet e intenta de nuevo.');
+  };
+  let r;
+  try {
+    r = await fetch(url, {
+      method: metodo,
+      headers: {
+        ...(cuerpo ? { 'Content-Type': 'application/json' } : {}),
+        ...(firma ? { 'X-Operacion': claveOperacion(firma) } : {}),
+      },
+      body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+      // Con un wifi malo la petición puede quedarse colgada: se corta y se avisa.
+      signal: AbortSignal.timeout(cuerpo?.foto ? 60000 : 20000),
+    });
+  } catch {
+    throw sinRespuesta();
+  }
+  // Servidor reiniciando (por ejemplo, mientras se publica una versión nueva).
+  if (r.status === 502 || r.status === 503 || r.status === 504) throw sinRespuesta();
+  let datos = null;
+  try {
+    datos = await r.json();
+  } catch (err) {
+    // La respuesta se cortó por la mitad.
+    if (r.ok && !(err instanceof SyntaxError)) throw sinRespuesta();
+  }
+  conexion(true);
+  if (firma) enDuda.delete(firma);
   if (r.status === 401 && url !== '/api/login') {
-    location.href = '/login';
+    location.href = '/login?vencida=1';
     throw new Error('Sesión vencida');
   }
-  const datos = await r.json().catch(() => null);
   if (!r.ok) throw new Error(datos?.error || 'No se pudo completar la acción');
   return datos;
 }

@@ -393,3 +393,10 @@ model AliasCarta {
   clave      String @id
   productoId Int
 }
+
+// Evita registros dobles: el navegador manda la misma clave al reintentar tras un corte de red.
+model Operacion {
+  clave    String   @id
+  refId    Int?
+  creadaEn DateTime @default(now()) @db.Timestamptz(3)
+}

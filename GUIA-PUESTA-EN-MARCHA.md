@@ -1,0 +1,81 @@
+# Puesta en marcha del POS en Río Vivo Spa
+
+Dirección del POS: https://riovivo-pos.up.railway.app
+
+## 1. Antes de la videollamada (tú, como administrador)
+
+- [ ] **Contraseñas.** Administración → Usuarios → "Contraseña". Cambia la de `admin` y la de `caja`.
+      No dejes las iniciales del proyecto: están escritas en el código del repositorio.
+- [ ] **Repositorio privado.** GitHub → riovivo-pos → Settings → Danger Zone → Change visibility.
+      Después confirma que Railway sigue conectado al repositorio.
+- [ ] **Copias de seguridad.** Railway → servicio Postgres → Backups: activa la copia diaria y crea una manual.
+      Si tu plan no muestra esa opción, hay que resolverlo antes de depender del POS.
+- [ ] **Un usuario por persona.** Nunca compartido: la caja, las ventas y los abonos quedan a nombre de quien entra.
+      - Cajeras y recepción: rol Vendedor.
+      - La encargada de los planes: Vendedor, con "Puede abonar" marcado.
+      - Dueño o gerente: Administrador.
+- [ ] **Ajustes.** Métodos de pago (efectivo y transferencia), tope de descuento y enlace de reseñas.
+- [ ] **Precios.** Revisa con ellos la lista de Productos, uno por uno.
+- [ ] **Limpiar las pruebas**, en este orden:
+      1. Pedidos: rechaza los pendientes de prueba.
+      2. Cuentas: anula los abonos de prueba y cancela las cuentas.
+      3. Ventas del día: anula las ventas de prueba, con el motivo "Prueba antes de abrir".
+      4. Gastos: anula los de prueba.
+      5. Cajas: cierra las que estén abiertas.
+
+## 2. En la videollamada: dejarlo instalado (10 minutos)
+
+1. Que compartan pantalla y abran **Google Chrome** actualizado.
+2. Entrar a la dirección del POS. Cada persona escribe su propia contraseña.
+3. Menú ⋮ → Guardar y compartir → **Crear acceso directo** (o "Instalar página como app"). Queda el ícono en el escritorio.
+4. Pestaña Pedidos → botón "Aviso con sonido" activado y volumen del computador arriba.
+   Chrome solo deja sonar después del primer clic en la página.
+5. Si van a imprimir: hacer una venta de prueba → Imprimir → elegir su impresora y el tamaño de papel. Luego anularla.
+6. Dejar a la mano el celular con datos, para compartir internet si se cae el wifi.
+
+## 3. En la videollamada: ensayo (20 minutos)
+
+Que lo hagan ellos, no tú. Marca lo que salga bien.
+
+| # | Que hagan esto | Debe pasar |
+|---|---|---|
+| 1 | Abrir caja con la base real del cajón | Desaparece el aviso "Caja cerrada" |
+| 2 | Vender un producto en efectivo y escribir con cuánto paga | Muestra el cambio y el ticket |
+| 3 | Vender algo dividido: parte efectivo, parte transferencia | Solo deja cobrar cuando suma exacto |
+| 4 | Pedir desde la carta con un celular | Llega a WhatsApp y suena en Pedidos |
+| 5 | Aceptar ese pedido | Queda en la cuenta con el nombre de la persona |
+| 6 | La encargada abona la mitad a esa cuenta | La cuenta muestra lo abonado y lo que falta |
+| 7 | La cajera cobra la cuenta | Solo cobra el saldo |
+| 8 | Agregar productos y recargar la página (F5) | La venta sigue ahí |
+| 9 | Desconectar el wifi e intentar cobrar; reconectar y cobrar otra vez | Franja roja, y al final **una sola** venta |
+| 10 | El administrador anula las ventas del ensayo | Salen tachadas y no suman |
+| 11 | Cerrar caja contando el efectivo | La cajera no ve la diferencia; el administrador sí |
+
+Al terminar, abrir la caja de verdad.
+
+## 4. Cada día
+
+- **Al llegar:** entrar con su usuario y abrir caja contando la base.
+- **Durante el turno:** lo que se consume y se paga al final va a una **cuenta**, no a una venta.
+- **Al salir:** contar el efectivo, cerrar caja y salir de la sesión.
+- **El administrador, en la noche:** revisar las diferencias en Cajas y las facturas vencidas en Gastos.
+
+## 5. Si algo pasa
+
+| Qué pasa | Qué hacer |
+|---|---|
+| Franja roja "Sin conexión" | No cerrar la página. Compartir internet desde el celular y repetir lo mismo, sin cambiar nada |
+| "No sabemos si quedó guardado" | Repetir igual. Si ya había quedado, avisa y no lo registra dos veces |
+| Sin internet un buen rato | Anotar en papel hora, productos, total y método de pago. Pasarlo al POS cuando vuelva |
+| "El total cambió" | Alguien cargó algo a esa cuenta o cambió un precio. Revisar y cobrar de nuevo |
+| Se cobró algo equivocado | Solo un administrador: Ventas del día → ticket → Anular, y registrar la correcta |
+| "Esta caja quedó abierta de otro día" | Cerrarla con su conteo y abrir una nueva |
+| Olvidó la contraseña | Administrador: Usuarios → Contraseña |
+| "Demasiados intentos" | Esperar 10 minutos |
+| No suena un pedido | Dar un clic en la página y revisar el volumen. El pedido también llega a WhatsApp |
+| La pantalla se ve rara después de un cambio | Recargar con F5 |
+
+## 6. Lo que este POS no hace
+
+- No emite factura electrónica de la DIAN. Que lo confirmen con su contador antes de reemplazar lo que usan hoy.
+- No funciona sin internet.

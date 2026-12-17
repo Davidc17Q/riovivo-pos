@@ -4,6 +4,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../db';
+import { unaVez } from '../operacion';
 import { soloAdmin } from '../auth';
 import { ErrorHttp, entero, fecha, hoy, idDeUrl, objeto, opcion, texto } from '../util';
 
@@ -96,7 +97,7 @@ export async function rutasGastos(app: FastifyInstance) {
     const datos = datosGasto(b);
     const foto = leerFoto(b.foto);
     const yo = req.usuario!.id;
-    const gasto = await prisma.$transaction(async (tx) => {
+    const gasto = await prisma.$transaction((tx) => unaVez(tx, req, async () => {
       const pago = b.pago ? await leerPago(tx, objeto(b.pago)) : null;
       return tx.gasto.create({
         data: {
@@ -107,7 +108,7 @@ export async function rutasGastos(app: FastifyInstance) {
         },
         select: sinFoto,
       });
-    });
+    }, (id) => tx.gasto.findUniqueOrThrow({ where: { id }, select: sinFoto })));
     return reply.code(201).send(gasto);
   });
 

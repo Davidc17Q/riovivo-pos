@@ -4,6 +4,7 @@ import type { Prisma } from '@prisma/client';
 import { crearComandas } from './comandas';
 import { leerAjustes } from './ajustes';
 import { prisma } from '../db';
+import { unaVez } from '../operacion';
 import { ErrorHttp, UN_DIA_MS, entero, fecha, hoy, idDeUrl, inicioDelDia, objeto, opcion, texto } from '../util';
 
 const METODOS = ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA'] as const;
@@ -38,7 +39,9 @@ export function leerPago(b: Record<string, unknown>) {
   const descuento = entero(b.descuento ?? 0, 'Descuento', 0, TOTAL_MAXIMO);
   const motivoDescuento = typeof b.motivoDescuento === 'string' && b.motivoDescuento.trim()
     ? texto(b.motivoDescuento.trim(), 'Motivo del descuento', 3, 120) : null;
-  return { pagosPedidos, metodoSimple, recibido, descuento, motivoDescuento };
+  // Lo que la cajera ve en pantalla: si ya no coincide, no se cobra.
+  const esperado = b.totalEsperado === undefined ? null : entero(b.totalEsperado, 'Total esperado', 0, TOTAL_MAXIMO);
+  return { pagosPedidos, metodoSimple, recibido, descuento, motivoDescuento, esperado };
 }
 
 /** Productos pedidos → cantidad por producto (se suman los repetidos). */
@@ -63,7 +66,7 @@ export function leerItems(items: unknown): Map<number, number> {
 export async function crearVenta(
   tx: Tx, usuarioId: number, cantidades: Map<number, number>, pago: Pago, referencia: string | null, rol: string, abonado = 0,
 ) {
-  const { pagosPedidos, metodoSimple, recibido, descuento, motivoDescuento } = pago;
+  const { pagosPedidos, metodoSimple, recibido, descuento, motivoDescuento, esperado } = pago;
   // Orden fijo de ids: dos cajas vendiendo lo mismo no se bloquean entre sí.
   const ids = [...cantidades.keys()].sort((a, c) => a - c);
   // Sin caja abierta no se vende. El bloqueo compartido deja vender a la vez,
@@ -100,6 +103,10 @@ export async function crearVenta(
     throw new ErrorHttp(409, 'Los abonos superan el total de la cuenta. Agrega los consumos que faltan o pide a un administrador que anule un abono.');
   }
   const porCobrar = total - abonado;
+  // Otro equipo cargó un consumo o registró un abono, o cambió un precio, mientras se cobraba.
+  if (esperado !== null && esperado !== porCobrar) {
+    throw new ErrorHttp(409, `El total cambió: ahora son $${porCobrar.toLocaleString('es-CO')}. Revisa los productos y cobra de nuevo.`);
+  }
 
   // El reparto debe sumar exactamente lo que falta por cobrar según el servidor.
   const pagos = pagosPedidos ?? (porCobrar > 0 ? [{ metodo: metodoSimple!, monto: porCobrar }] : []);
@@ -166,11 +173,11 @@ export async function rutasVentas(app: FastifyInstance) {
     const cantidades = leerItems(b.items);
     const usuarioId = req.usuario!.id;
     // Venta, líneas y descuento de inventario: todo o nada.
-    const venta = await prisma.$transaction(async (tx) => {
+    const venta = await prisma.$transaction((tx) => unaVez(tx, req, async () => {
       const v = await crearVenta(tx, usuarioId, cantidades, pago, referencia, req.usuario!.rol);
       await crearComandas(tx, { usuarioId, referencia, ventaId: v.id, cantidades });
       return v;
-    });
+    }, (id) => tx.venta.findUniqueOrThrow({ where: { id }, include: conDetalle })));
     return reply.code(201).send(venta);
   });
 

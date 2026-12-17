@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../db';
+import { unaVez } from '../operacion';
 import { soloAdmin } from '../auth';
 import { conDetalle } from './ventas';
 import { cancelarComandas } from './comandas';
@@ -37,6 +38,12 @@ export async function rutasAdmin(app: FastifyInstance) {
   app.addHook('preHandler', soloAdmin);
 
   // ---------- Productos ----------
+  // Quitar un producto que alguien está consumiendo dejaría esa cuenta sin poder cobrarse.
+  async function exigirSinCuentas(productoId: number) {
+    const item = await prisma.cuentaItem.findFirst({ where: { productoId, cuenta: { estado: 'ABIERTA' } }, include: { cuenta: { select: { nombre: true } } } });
+    if (item) throw new ErrorHttp(409, `Está en la cuenta abierta "${item.cuenta.nombre}". Cóbrala o quita el producto de esa cuenta primero.`);
+  }
+
   app.post('/api/productos', async (req, reply) => {
     return reply.code(201).send(await prisma.producto.create({ data: datosProducto(req.body) }));
   });
@@ -44,6 +51,7 @@ export async function rutasAdmin(app: FastifyInstance) {
   app.put('/api/productos/:id', async (req) => {
     const id = idDeUrl(req.params);
     const data = datosProducto(req.body);
+    if (!data.activo || !data.seVende) await exigirSinCuentas(id);
     const r = await prisma.producto.updateMany({ where: { id }, data });
     if (r.count === 0) throw new ErrorHttp(404, 'Producto no encontrado');
     return prisma.producto.findUnique({ where: { id } });
@@ -55,6 +63,7 @@ export async function rutasAdmin(app: FastifyInstance) {
     if ((await prisma.ventaItem.count({ where: { productoId: id } })) > 0) {
       throw new ErrorHttp(409, 'Este producto ya tiene ventas. Desactívalo en lugar de borrarlo.');
     }
+    await exigirSinCuentas(id);
     const r = await prisma.producto.deleteMany({ where: { id } });
     if (r.count === 0) throw new ErrorHttp(404, 'Producto no encontrado');
     return { ok: true };
@@ -119,7 +128,7 @@ export async function rutasAdmin(app: FastifyInstance) {
     const cantidad = entero(b.cantidad, 'Cantidad', tipo === 'AJUSTE' ? 0 : 1, STOCK_MAXIMO);
     const nota = b.nota === undefined || b.nota === '' ? null : texto(b.nota, 'Nota', 1, 200);
 
-    const mov = await prisma.$transaction(async (tx) => {
+    const mov = await prisma.$transaction((tx) => unaVez(tx, req, async () => {
       // Bloquea la fila: una venta simultánea espera y no se pierde ninguna resta.
       const filas = await tx.$queryRaw<{ stock: number; controlaStock: boolean }[]>`
         SELECT stock, "controlaStock" FROM "Producto" WHERE id = ${productoId} FOR UPDATE`;
@@ -133,7 +142,7 @@ export async function rutasAdmin(app: FastifyInstance) {
       return tx.movimientoInventario.create({
         data: { productoId, tipo, cantidad: nuevo - p.stock, stockResultante: nuevo, nota, usuarioId: req.usuario!.id },
       });
-    });
+    }, (id) => tx.movimientoInventario.findUniqueOrThrow({ where: { id } })));
     return reply.code(201).send(mov);
   });
 

@@ -333,6 +333,20 @@
     </form>
   </dialog>
 
+  <dialog id="dlg-clave">
+    <form id="form-clave">
+      <h2 id="titulo-clave">Cambiar contraseña</h2>
+      <p class="tenue" id="nota-clave" style="margin:0"></p>
+      <label>Contraseña nueva (mínimo 8 caracteres) <input type="password" id="c-clave" minlength="8" maxlength="72" autocomplete="new-password" required></label>
+      <label>Repítela <input type="password" id="c-clave2" minlength="8" maxlength="72" autocomplete="new-password" required></label>
+      <p class="error" id="error-clave" role="alert" hidden></p>
+      <div class="botones">
+        <button type="button" class="btn" data-cerrar>Cancelar</button>
+        <button class="btn primario">Cambiar contraseña</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="dlg-gasto">
     <form id="form-gasto" class="apilado">
       <h2 id="titulo-gasto">Registrar gasto</h2>
