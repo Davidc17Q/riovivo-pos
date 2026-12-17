@@ -1,6 +1,7 @@
 // Área de ventas: catálogo para caja, registrar venta, ticket y ventas del día.
 import type { FastifyInstance } from 'fastify';
 import type { Prisma } from '@prisma/client';
+import { clienteDe, leerCelular } from './clientes';
 import { crearComandas } from './comandas';
 import { leerAjustes } from './ajustes';
 import { prisma } from '../db';
@@ -15,6 +16,7 @@ export const conDetalle = {
   pagos: { orderBy: { id: 'asc' } },
   usuario: { select: { nombre: true } },
   anuladaPor: { select: { nombre: true } },
+  cliente: { select: { nombre: true, celular: true } },
 } as const;
 
 type Tx = Prisma.TransactionClient;
@@ -65,6 +67,7 @@ export function leerItems(items: unknown): Map<number, number> {
  */
 export async function crearVenta(
   tx: Tx, usuarioId: number, cantidades: Map<number, number>, pago: Pago, referencia: string | null, rol: string, abonado = 0,
+  clienteId: number | null = null,
 ) {
   const { pagosPedidos, metodoSimple, recibido, descuento, motivoDescuento, esperado } = pago;
   // Orden fijo de ids: dos cajas vendiendo lo mismo no se bloquean entre sí.
@@ -132,7 +135,7 @@ export async function crearVenta(
 
   const creada = await tx.venta.create({
     data: {
-      usuarioId, cajaId, subtotal, descuento, motivoDescuento: descuento > 0 ? motivoDescuento : null, total, metodoPago, referencia, recibido, cambio,
+      usuarioId, cajaId, subtotal, descuento, motivoDescuento: descuento > 0 ? motivoDescuento : null, total, metodoPago, referencia, clienteId, recibido, cambio,
       items: { create: lineas },
       pagos: { create: todos },
     },
@@ -170,11 +173,12 @@ export async function rutasVentas(app: FastifyInstance) {
     const b = objeto(req.body);
     const pago = leerPago(b);
     const referencia = typeof b.referencia === 'string' && b.referencia.trim() ? texto(b.referencia.trim(), 'Referencia', 1, 60) : null;
+    const celular = leerCelular(b.celular);
     const cantidades = leerItems(b.items);
     const usuarioId = req.usuario!.id;
     // Venta, líneas y descuento de inventario: todo o nada.
     const venta = await prisma.$transaction((tx) => unaVez(tx, req, async () => {
-      const v = await crearVenta(tx, usuarioId, cantidades, pago, referencia, req.usuario!.rol);
+      const v = await crearVenta(tx, usuarioId, cantidades, pago, referencia, req.usuario!.rol, 0, await clienteDe(tx, celular, referencia));
       await crearComandas(tx, { usuarioId, referencia, ventaId: v.id, cantidades });
       return v;
     }, (id) => tx.venta.findUniqueOrThrow({ where: { id }, include: conDetalle })));

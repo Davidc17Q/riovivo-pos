@@ -259,7 +259,9 @@ alEnviar($('#dlg-usuario'), async () => {
 // ---------- Reportes ----------
 async function cargarReporte() {
   const rango = `desde=${$('#desde').value}&hasta=${$('#hasta').value}`;
-  const r = await api('GET', `/api/reportes?${rango}`);
+  const [r, cl] = await Promise.all([api('GET', `/api/reportes?${rango}`), api('GET', `/api/clientes?${rango}`)]);
+  $('#exportar-clientes').href = `/api/clientes/exportar?${rango}`;
+  pintarClientes(cl);
   // La exportación usa exactamente el rango que se está viendo.
   $('#exportar-resumen').href = `/api/reportes/exportar?tipo=resumen&${rango}`;
   $('#exportar-detalle').href = `/api/reportes/exportar?tipo=detalle&${rango}`;
@@ -298,6 +300,63 @@ async function cargarReporte() {
   $('#rep-categorias').innerHTML = ranking(r.porCategoria, (c) => esc(c.categoria), (c) => c.cantidad);
   $('#rep-vendedores').innerHTML = ranking(r.porVendedor, (v) => esc(v.nombre), (v) => v.ventas);
 }
+
+// ---------- Ventas por persona ----------
+let clientes = [];
+let clienteAbierto = null;
+const CLIENTES_VISIBLES = 20;
+function pintarClientes(r) {
+  clientes = r.clientes;
+  const tope = Math.max(1, ...clientes.map((c) => c.total));
+  $('#rep-clientes-nota').textContent = [
+    clientes.length > CLIENTES_VISIBLES ? `Los ${CLIENTES_VISIBLES} primeros de ${clientes.length}; el resto sale en Excel.` : '',
+    clientes.some((c) => !c.id) ? 'Sin celular se suma por el nombre escrito: es aproximado.' : '',
+    r.sinDatos.compras ? `${r.sinDatos.compras} ${r.sinDatos.compras === 1 ? 'venta' : 'ventas'} por ${cop(r.sinDatos.total)} sin nombre ni celular.` : '',
+  ].filter(Boolean).join(' ');
+  $('#rep-clientes').innerHTML = clientes.length
+    ? clientes.slice(0, CLIENTES_VISIBLES).map((c, i) => `<tr class="clic" data-cliente="${i}" tabindex="0">
+        <td><b>${esc(c.nombre ?? 'Sin nombre')}</b> <span class="tenue chico">${c.id ? esc(celularLegible(c.celular)) : '· sin celular'}</span><div class="medidor"><i style="width:${Math.round((c.total / tope) * 100)}%"></i></div></td>
+        <td class="num">${c.visitas}</td><td class="num">${cop(Math.round(c.total / c.visitas))}</td>
+        <td class="chico">${esc(diaLargo(c.ultima))}</td><td class="num"><b>${cop(c.total)}</b></td></tr>`).join('')
+    : '<tr><td colspan="5" class="vacio">Aún no hay ventas con nombre o celular en este rango.</td></tr>';
+}
+async function abrirCliente(c) {
+  clienteAbierto = c;
+  $('#titulo-cliente').textContent = c.nombre ?? celularLegible(c.celular);
+  $('#cl-nombre').value = c.nombre ?? '';
+  // Sin celular no hay ficha que editar: solo el historial de ese nombre.
+  for (const id of ['#lbl-cl-nombre', '#borrar-cliente', '#ok-cliente']) $(id).hidden = !c.id;
+  $('#cl-nombre').disabled = !c.id;
+  $('#cliente-resumen').textContent = c.id ? celularLegible(c.celular) : 'Sin celular: reúne las ventas con ese nombre, que podrían ser de varias personas.';
+  $('#cliente-historial').innerHTML = '<p class="tenue">Cargando…</p>';
+  abrir($('#dlg-cliente'));
+  const { ventas } = await api('GET', `/api/clientes/historial?${c.id ? `id=${c.id}` : `nombre=${encodeURIComponent(c.nombre)}`}`);
+  if (clienteAbierto !== c) return;
+  $('#cliente-historial').innerHTML = ventas.map((v) => `<div><span class="tenue chico">N.º ${v.id} · ${esc(fechaHora(v.creadaEn))}</span><b>${cop(v.total)}</b><span>${esc(v.productos)}</span></div>`).join('');
+}
+function filaCliente(e) {
+  const tr = e.target.closest('[data-cliente]');
+  if (tr) abrirCliente(clientes[Number(tr.dataset.cliente)]).catch((err) => aviso(err.message, true));
+}
+$('#rep-clientes').onclick = filaCliente;
+$('#rep-clientes').onkeydown = (e) => { if (e.key === 'Enter') filaCliente(e); };
+alEnviar($('#dlg-cliente'), async () => {
+  await api('PUT', `/api/clientes/${clienteAbierto.id}`, { nombre: $('#cl-nombre').value });
+  aviso('Nombre guardado');
+  await cargarReporte();
+});
+$('#borrar-cliente').onclick = async () => {
+  const c = clienteAbierto;
+  $('#dlg-cliente').close();
+  if (!(await confirmar(`¿Borrar el celular de ${c.nombre ?? 'este cliente'}? Sus ventas se conservan, pero ya no quedan unidas a un número. No se puede deshacer.`, 'Borrar celular'))) return;
+  try {
+    await api('DELETE', `/api/clientes/${c.id}`);
+    aviso('Celular borrado');
+    await cargarReporte();
+  } catch (err) {
+    aviso(err.message, true);
+  }
+};
 
 /** Columnas por día de todo el rango (los días sin ventas quedan en cero). */
 function pintarTendencia(r) {

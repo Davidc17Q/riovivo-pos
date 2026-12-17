@@ -67,3 +67,17 @@ export function inicioDelDia(dia: string): Date {
 }
 
 export const UN_DIA_MS = 24 * 60 * 60 * 1000;
+
+export type Rango = { desde: string; hasta: string; inicio: Date; fin: Date };
+
+/** Rango de un reporte (?desde&hasta), en días de Colombia. */
+export function rangoReporte(query: unknown): Rango {
+  const q = query as { desde?: string; hasta?: string };
+  const desde = fecha(q.desde, 'Desde');
+  const hasta = fecha(q.hasta, 'Hasta');
+  const inicio = inicioDelDia(desde);
+  const fin = new Date(inicioDelDia(hasta).getTime() + UN_DIA_MS);
+  if (fin <= inicio) throw new ErrorHttp(400, 'La fecha "desde" no puede ser posterior a "hasta"');
+  if (fin.getTime() - inicio.getTime() > 366 * UN_DIA_MS) throw new ErrorHttp(400, 'El rango máximo es de un año');
+  return { desde, hasta, inicio, fin };
+}

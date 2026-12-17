@@ -59,7 +59,7 @@ main { padding: 24px; }
 .kpi b { font-family: var(--marca); font-weight: 700; color: var(--tinta); }
 .btn.primario { background: var(--verde); border-color: var(--verde); }
 .btn.primario:hover:not(:disabled) { background: #0f6873; }
-input[type=text], input[type=url], input[type=password], input[type=number], input[type=date], input[type=search], select, textarea { border-color: var(--borde); }
+input[type=text], input[type=tel], input[type=url], input[type=password], input[type=number], input[type=date], input[type=search], select, textarea { border-color: var(--borde); }
 input:focus-visible, select:focus-visible, textarea:focus-visible { border-color: var(--agua); outline: 3px solid rgba(60, 182, 195, .25); outline-offset: 0; }
 tr.clic:hover { background: #f3fafa; }
 input[type=search] { min-height: 48px; border-color: transparent; border-radius: 12px; box-shadow: var(--sombra); }
@@ -587,3 +587,12 @@ main { max-width: none; }
 .gasto-cat { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; align-items: baseline; }
 .gasto-cat > i { grid-column: 1 / -1; display: block; height: 6px; border-radius: 99px; background: #f1e8dd; overflow: hidden; }
 .gasto-cat > i > i { display: block; height: 100%; border-radius: 99px; background: #157480; }
+
+/* ---------- Clientes ---------- */
+.pista-celular { margin: 0 20px 8px; font-size: .82rem; color: var(--verde); }
+#dlg-ticket .botones, #dlg-cliente .botones { flex-wrap: wrap; }
+a.btn, a.texto-btn { display: inline-flex; align-items: center; justify-content: center; }
+#enviar-whatsapp { color: inherit; text-decoration: none; }
+.historial-cliente { display: grid; max-height: 320px; overflow-y: auto; }
+.historial-cliente > div { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--borde); font-size: .9rem; }
+.historial-cliente > div > :last-child { grid-column: 1 / -1; }

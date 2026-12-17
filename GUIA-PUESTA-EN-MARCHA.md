@@ -31,7 +31,9 @@ Dirección del POS: https://riovivo-pos.up.railway.app
 4. Pestaña Pedidos → botón "Aviso con sonido" activado y volumen del computador arriba.
    Chrome solo deja sonar después del primer clic en la página.
 5. Si van a imprimir: hacer una venta de prueba → Imprimir → elegir su impresora y el tamaño de papel. Luego anularla.
-6. Dejar a la mano el celular con datos, para compartir internet si se cae el wifi.
+6. Abrir **web.whatsapp.com** en el mismo Chrome con el WhatsApp del spa. Así el comprobante se envía desde el ticket
+   (botón "Enviar por WhatsApp") aunque no haya impresora: se abre el chat con el mensaje escrito y solo falta enviarlo.
+7. Dejar a la mano el celular con datos, para compartir internet si se cae el wifi.
 
 ## 3. En la videollamada: ensayo (20 minutos)
 
@@ -48,8 +50,9 @@ Que lo hagan ellos, no tú. Marca lo que salga bien.
 | 7 | La cajera cobra la cuenta | Solo cobra el saldo |
 | 8 | Agregar productos y recargar la página (F5) | La venta sigue ahí |
 | 9 | Desconectar el wifi e intentar cobrar; reconectar y cobrar otra vez | Franja roja, y al final **una sola** venta |
-| 10 | El administrador anula las ventas del ensayo | Salen tachadas y no suman |
-| 11 | Cerrar caja contando el efectivo | La cajera no ve la diferencia; el administrador sí |
+| 10 | Vender anotando un celular y enviar el comprobante por WhatsApp | Se abre el chat de esa persona con el mensaje listo |
+| 11 | El administrador anula las ventas del ensayo | Salen tachadas y no suman |
+| 12 | Cerrar caja contando el efectivo | La cajera no ve la diferencia; el administrador sí |
 
 Al terminar, abrir la caja de verdad.
 
@@ -57,6 +60,7 @@ Al terminar, abrir la caja de verdad.
 
 - **Al llegar:** entrar con su usuario y abrir caja contando la base.
 - **Durante el turno:** lo que se consume y se paga al final va a una **cuenta**, no a una venta.
+- **El celular del cliente** es opcional y con su permiso. Sirve para el comprobante y para ver en Reportes quién compra más.
 - **Al salir:** contar el efectivo, cerrar caja y salir de la sesión.
 - **El administrador, en la noche:** revisar las diferencias en Cajas y las facturas vencidas en Gastos.
 
@@ -77,5 +81,5 @@ Al terminar, abrir la caja de verdad.
 
 ## 6. Lo que este POS no hace
 
-- No emite factura electrónica de la DIAN. Que lo confirmen con su contador antes de reemplazar lo que usan hoy.
+- No emite factura electrónica de la DIAN: el ticket y el mensaje de WhatsApp son comprobantes. Que lo confirmen con su contador antes de reemplazar lo que usan hoy.
 - No funciona sin internet.

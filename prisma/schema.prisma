@@ -161,6 +161,9 @@ model Venta {
   pagos           VentaPago[]
   // Cliente, mesa, cabaña o habitación (opcional, texto libre).
   referencia      String?
+  // Persona identificada por su celular (opcional): ventas por cliente.
+  clienteId       Int?
+  cliente         Cliente?               @relation(fields: [clienteId], references: [id], onDelete: SetNull)
   // Efectivo que entregó el cliente y lo que se le devolvió (solo si pagó en efectivo).
   recibido        Int?
   cambio          Int?
@@ -180,6 +183,7 @@ model Venta {
 
   @@index([creadaEn])
   @@index([cajaId])
+  @@index([clienteId])
 }
 
 // Cuánto se pagó con cada método. Suma exactamente el total de la venta.
@@ -238,6 +242,8 @@ model Cuenta {
   abiertaPorId Int
   abiertaPor   Usuario      @relation(fields: [abiertaPorId], references: [id])
   cerradaEn    DateTime?    @db.Timestamptz(3)
+  clienteId    Int?
+  cliente      Cliente?     @relation(fields: [clienteId], references: [id], onDelete: SetNull)
   ventaId      Int?         @unique
   venta        Venta?       @relation(fields: [ventaId], references: [id])
   items        CuentaItem[]
@@ -401,4 +407,14 @@ model Operacion {
   clave    String   @id
   refId    Int?
   creadaEn DateTime @default(now()) @db.Timestamptz(3)
+}
+
+// Persona que compra, reconocida por su celular (con indicativo, solo dígitos).
+model Cliente {
+  id       Int      @id @default(autoincrement())
+  celular  String   @unique
+  nombre   String?
+  creadoEn DateTime @default(now()) @db.Timestamptz(3)
+  ventas   Venta[]
+  cuentas  Cuenta[]
 }

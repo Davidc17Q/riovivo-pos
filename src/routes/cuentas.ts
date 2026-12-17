@@ -7,12 +7,14 @@ import { prisma } from '../db';
 import { unaVez } from '../operacion';
 import { ErrorHttp, entero, idDeUrl, objeto, opcion, texto } from '../util';
 import { leerAjustes } from './ajustes';
+import { clienteDe, leerCelular } from './clientes';
 import { conDetalle, crearVenta, leerItems, leerPago } from './ventas';
 import { cancelarComandas, crearComandas } from './comandas';
 
 type Tx = Prisma.TransactionClient;
 
 const conItems = {
+  cliente: { select: { nombre: true, celular: true } },
   abiertaPor: { select: { nombre: true } },
   items: {
     orderBy: { id: 'asc' },
@@ -95,6 +97,7 @@ export async function rutasCuentas(app: FastifyInstance) {
   app.post('/api/cuentas', async (req, reply) => {
     const b = objeto(req.body);
     const nombre = nombreDe(b.nombre);
+    const celular = leerCelular(b.celular);
     const cantidades = b.items === undefined ? null : leerItems(b.items);
     const usuarioId = req.usuario!.id;
     const cuenta = await prisma.$transaction((tx) => unaVez(tx, req, async () => {
@@ -102,11 +105,22 @@ export async function rutasCuentas(app: FastifyInstance) {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(lower(${nombre})))`;
       const repetida = await tx.cuenta.findFirst({ where: { estado: 'ABIERTA', nombre: { equals: nombre, mode: 'insensitive' } } });
       if (repetida) throw new ErrorHttp(409, `Ya hay una cuenta abierta llamada "${repetida.nombre}"`);
-      const c = await tx.cuenta.create({ data: { nombre, abiertaPorId: usuarioId } });
+      const c = await tx.cuenta.create({ data: { nombre, abiertaPorId: usuarioId, clienteId: await clienteDe(tx, celular, nombre) } });
       if (cantidades) await cargar(tx, c, usuarioId, cantidades);
       return tx.cuenta.findUniqueOrThrow({ where: { id: c.id }, include: conItems });
     }, (id) => tx.cuenta.findUniqueOrThrow({ where: { id }, include: conItems })));
     return reply.code(201).send(conTotal(cuenta));
+  });
+
+  // Anotar, corregir o quitar el celular de la persona.
+  app.put('/api/cuentas/:id/cliente', async (req) => {
+    const id = idDeUrl(req.params);
+    const celular = leerCelular(objeto(req.body).celular);
+    const cuenta = await prisma.$transaction(async (tx) => {
+      const c = await cuentaAbierta(tx, id);
+      return tx.cuenta.update({ where: { id }, data: { clienteId: await clienteDe(tx, celular, c.nombre) }, include: conItems });
+    });
+    return conTotal(cuenta);
   });
 
   // Cargar consumos a una cuenta abierta.
@@ -152,14 +166,17 @@ export async function rutasCuentas(app: FastifyInstance) {
   // Cobrar: se crea la venta con los consumos de la cuenta (no con lo que mande el navegador).
   app.post('/api/cuentas/:id/cobrar', async (req, reply) => {
     const id = idDeUrl(req.params);
-    const pago = leerPago(objeto(req.body));
+    const b = objeto(req.body);
+    const pago = leerPago(b);
+    const celular = leerCelular(b.celular);
     const usuarioId = req.usuario!.id;
     const venta = await prisma.$transaction((tx) => unaVez(tx, req, async () => {
       const c = await cuentaAbierta(tx, id);
       const items = await tx.cuentaItem.findMany({ where: { cuentaId: id } });
       if (items.length === 0) throw new ErrorHttp(400, 'La cuenta no tiene consumos para cobrar');
       const abonos = await tx.abono.aggregate({ where: { cuentaId: id, estado: 'ACTIVO' }, _sum: { monto: true } });
-      const v = await crearVenta(tx, usuarioId, new Map(items.map((i) => [i.productoId, i.cantidad])), pago, c.nombre, req.usuario!.rol, abonos._sum.monto ?? 0);
+      const v = await crearVenta(tx, usuarioId, new Map(items.map((i) => [i.productoId, i.cantidad])), pago, c.nombre, req.usuario!.rol, abonos._sum.monto ?? 0,
+        celular ? await clienteDe(tx, celular, c.nombre) : c.clienteId);
       await tx.cuenta.update({ where: { id }, data: { estado: 'COBRADA', cerradaEn: new Date(), ventaId: v.id } });
       return v;
     }, (ventaId) => tx.venta.findUniqueOrThrow({ where: { id: ventaId }, include: conDetalle })));

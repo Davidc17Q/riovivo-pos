@@ -288,6 +288,12 @@ function htmlCuadre(c) {
     ${c.nota ? `<p class="tenue chico">Nota: ${esc(c.nota)}</p>` : ''}`;
 }
 
+/** "573001234567" → "300 123 4567"; de otro país, con su indicativo. */
+function celularLegible(c) {
+  if (!c) return '';
+  return /^573\d{9}$/.test(c) ? `${c.slice(2, 5)} ${c.slice(5, 8)} ${c.slice(8)}` : `+${c}`;
+}
+
 /** Pie del ticket con el QR de reseñas (vacío si no hay enlace configurado). */
 function htmlResena(ajustes) {
   if (!ajustes?.resenaUrl) return '';

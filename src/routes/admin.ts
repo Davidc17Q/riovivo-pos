@@ -9,7 +9,7 @@ import { conDetalle } from './ventas';
 import { cancelarComandas } from './comandas';
 import { csv } from '../csv';
 import {
-  ErrorHttp, UN_DIA_MS, ZONA, booleano, entero, fecha, idDeUrl, inicioDelDia, objeto, opcion, texto,
+  ErrorHttp, ZONA, booleano, entero, idDeUrl, objeto, opcion, rangoReporte, texto, type Rango,
 } from '../util';
 
 const PRECIO_MAXIMO = 100_000_000;
@@ -229,19 +229,6 @@ export async function rutasAdmin(app: FastifyInstance) {
       .header('Cache-Control', 'no-store')
       .send(contenido);
   });
-}
-
-type Rango = { desde: string; hasta: string; inicio: Date; fin: Date };
-
-function rangoReporte(query: unknown): Rango {
-  const q = query as { desde?: string; hasta?: string };
-  const desde = fecha(q.desde, 'Desde');
-  const hasta = fecha(q.hasta, 'Hasta');
-  const inicio = inicioDelDia(desde);
-  const fin = new Date(inicioDelDia(hasta).getTime() + UN_DIA_MS);
-  if (fin <= inicio) throw new ErrorHttp(400, 'La fecha "desde" no puede ser posterior a "hasta"');
-  if (fin.getTime() - inicio.getTime() > 366 * UN_DIA_MS) throw new ErrorHttp(400, 'El rango máximo es de un año');
-  return { desde, hasta, inicio, fin };
 }
 
 async function calcularReporte({ desde, hasta, inicio, fin }: Rango) {

@@ -203,6 +203,17 @@
         <div class="cabecera" style="margin:0 0 8px"><h3 style="font-size:1rem;margin:0">Ventas por día</h3><span class="tenue chico" id="rep-mejor"></span></div>
         <div class="tendencia" id="rep-tendencia" role="img"></div>
       </div>
+      <div class="panel tabla-caja" id="panel-clientes">
+        <div class="cabecera" style="margin:0 0 4px">
+          <h3 style="font-size:1rem;margin:0">Quién compra más</h3>
+          <a class="btn mini fijo" id="exportar-clientes" download>Exportar a Excel</a>
+        </div>
+        <p class="tenue chico" style="margin:0 0 8px" id="rep-clientes-nota"></p>
+        <table>
+          <thead><tr><th>Cliente</th><th class="num">Visitas</th><th class="num">Por visita</th><th>Última compra</th><th class="num">Total</th></tr></thead>
+          <tbody id="rep-clientes"></tbody>
+        </table>
+      </div>
       <!-- Dos columnas independientes: la lista larga de productos no deja huecos bajo las demás. -->
       <div class="reporte-columnas">
         <div class="apilado-reporte">
@@ -288,6 +299,21 @@
       <div class="botones">
         <button type="button" class="btn" data-cerrar>Cancelar</button>
         <button class="btn primario">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-cliente">
+    <form id="form-cliente">
+      <h2 id="titulo-cliente"></h2>
+      <p class="tenue" id="cliente-resumen" style="margin:0"></p>
+      <label id="lbl-cl-nombre">Nombre <input type="text" id="cl-nombre" maxlength="60" required></label>
+      <div class="historial-cliente" id="cliente-historial"></div>
+      <p class="error" role="alert" hidden></p>
+      <div class="botones">
+        <button type="button" class="btn peligro" id="borrar-cliente">Borrar celular</button>
+        <button type="button" class="btn" data-cerrar>Cerrar</button>
+        <button class="btn primario" id="ok-cliente">Guardar nombre</button>
       </div>
     </form>
   </dialog>

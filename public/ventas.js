@@ -107,7 +107,7 @@ function guardarVenta() {
   if (!recuperada) return;
   try {
     if (cuentaActiva || !carrito.size) localStorage.removeItem(claveVenta());
-    else localStorage.setItem(claveVenta(), JSON.stringify({ items: [...carrito], referencia: $('#referencia').value, en: Date.now() }));
+    else localStorage.setItem(claveVenta(), JSON.stringify({ items: [...carrito], referencia: $('#referencia').value, celular: $('#celular').value, en: Date.now() }));
   } catch { /* sin almacenamiento */ }
 }
 function recuperarVenta() {
@@ -117,6 +117,8 @@ function recuperarVenta() {
     if (!g || cuentaActiva || carrito.size || Date.now() - g.en > 12 * 3600 * 1000) return;
     for (const [id, cant] of g.items) if (porId(id)) carrito.set(id, cant);
     $('#referencia').value = g.referencia ?? '';
+    $('#celular').value = g.celular ?? '';
+    buscarCliente();
     if (carrito.size) aviso('Recuperamos la venta que estaba en curso');
   } catch { /* guardado dañado: se empieza en blanco */ }
 }
@@ -290,7 +292,7 @@ function pintarCarrito() {
   $('#modo-cuenta').hidden = !cuentaActiva;
   $('#nombre-cuenta').textContent = cuentaActiva?.nombre ?? '';
   $('#titulo-venta').textContent = cuentaActiva ? 'Consumos' : 'Venta en curso';
-  $('.carrito .referencia').hidden = Boolean(cuentaActiva);
+  $('#referencia').parentElement.hidden = Boolean(cuentaActiva);
   // Cargar a cuenta no necesita caja abierta: solo se cobra con caja.
   $('#a-cuenta').hidden = Boolean(cuentaActiva) || carrito.size === 0;
   $('#cancelar-cuenta').hidden = !cuentaActiva || carrito.size > 0;
@@ -326,6 +328,7 @@ async function registrarCobro() {
   const deCuenta = cuentaActiva?.id;
   const pago = {
     totalEsperado: t.porCobrar,
+    ...($('#celular').value.trim() ? { celular: $('#celular').value.trim() } : {}),
     descuento: t.descuento,
     ...(t.descuento > 0 ? { motivoDescuento: $('#motivo-descuento').value.trim() } : {}),
     ...(dividir ? { pagos: e.pagos } : { metodoPago: metodo }),
@@ -374,7 +377,7 @@ let relojVentaLista;
 function mostrarVentaLista(v) {
   const el = $('#venta-lista');
   el.innerHTML = `<span><b>Venta N.º ${v.id} registrada</b> · ${cop(v.total)} · ${esc(textoPago(v))}</span>
-    <span class="acciones"><button type="button" class="texto-btn" data-ticket="ver">Ver ticket</button><button type="button" class="texto-btn" data-ticket="imprimir">Imprimir</button></span>`;
+    <span class="acciones"><button type="button" class="texto-btn" data-ticket="ver">Ver ticket</button><a class="texto-btn" href="${esc(enlaceWhatsapp(v))}" target="_blank" rel="noopener">WhatsApp</a><button type="button" class="texto-btn" data-ticket="imprimir">Imprimir</button></span>`;
   el.hidden = false;
   el.onclick = (e) => {
     const b = e.target.closest('[data-ticket]');
@@ -414,6 +417,11 @@ const itemsCarrito = () => [...carrito].map(([productoId, cantidad]) => ({ produ
 
 /** Pone la cuenta en el panel de venta: sus consumos se ven como el carrito. */
 function usarCuenta(c) {
+  // El celular no se pisa mientras lo escriben (la cuenta se refresca con cada consumo).
+  if (cuentaActiva?.id !== c.id || document.activeElement !== $('#celular')) {
+    $('#celular').value = celularLegible(c.cliente?.celular);
+    $('#pista-celular').hidden = true;
+  }
   cuentaActiva = c;
   carrito.clear();
   for (const i of c.items) {
@@ -445,6 +453,60 @@ function cambiarEnCuenta(productoId, delta) {
       if (/cobró|cancelada/.test(err.message)) salirDeCuenta();
     }
   });
+}
+
+// ---------- Celular del cliente ----------
+let relojCliente;
+/** Si el número ya está guardado, se reconoce a la persona y se completa su nombre. */
+async function buscarCliente() {
+  clearTimeout(relojCliente);
+  const pista = $('#pista-celular');
+  pista.hidden = true;
+  const celular = $('#celular').value.trim();
+  if (celular.replace(/\D/g, '').length < 10) return;
+  relojCliente = setTimeout(async () => {
+    try {
+      const { cliente } = await api('POST', '/api/clientes/buscar', { celular });
+      if ($('#celular').value.trim() !== celular) return; // ya escribieron otra cosa
+      if (cliente?.nombre && !cuentaActiva && !$('#referencia').value.trim()) {
+        $('#referencia').value = cliente.nombre;
+        guardarVenta();
+      }
+      pista.textContent = !cliente ? 'Cliente nuevo. Pídele permiso para guardar su número.'
+        : `${cliente.nombre ?? 'Cliente conocido'} · ${cliente.compras ? `ha comprado ${cliente.compras} ${cliente.compras === 1 ? 'vez' : 'veces'}` : 'sin compras todavía'}`;
+      pista.hidden = false;
+    } catch { /* número a medias o sin conexión: al cobrar se valida */ }
+  }, 350);
+}
+$('#celular').oninput = () => { buscarCliente(); guardarVenta(); };
+$('#celular').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } };
+// En una cuenta se guarda de una vez, aunque se cobre más tarde.
+$('#celular').onchange = async () => {
+  const c = cuentaActiva;
+  const celular = $('#celular').value.trim();
+  if (!c || celular === celularLegible(c.cliente?.celular)) return;
+  try {
+    const nueva = await api('PUT', `/api/cuentas/${c.id}/cliente`, { celular });
+    if (cuentaActiva?.id === c.id) cuentaActiva.cliente = nueva.cliente;
+    aviso(celular ? 'Celular guardado en la cuenta' : 'Celular quitado de la cuenta');
+  } catch (err) {
+    aviso(err.message, true);
+  }
+};
+
+/** Enlace de WhatsApp con el comprobante escrito. Sin celular, WhatsApp pregunta a quién enviarlo. */
+function enlaceWhatsapp(v) {
+  const lineas = [
+    '*Río Vivo Spa*', 'Comprobante de venta',
+    `N.º ${v.id} · ${fechaHora(v.creadaEn)}`, '',
+    ...v.items.map((i) => `${i.cantidad} × ${i.nombre}: ${cop(i.totalLinea)}`), '',
+    ...(v.descuento ? [`Subtotal: ${cop(v.subtotal)}`, `Descuento: − ${cop(v.descuento)}`] : []),
+    `*Total: ${cop(v.total)}*`,
+    ...pagosDe(v).map((p) => `${METODOS[p.metodo]}: ${cop(p.monto)}`), '',
+    '¡Gracias por tu visita!',
+    ...(ajustes?.resenaUrl ? [`Cuéntanos cómo te fue: ${ajustes.resenaUrl}`] : []),
+  ];
+  return `https://wa.me/${v.cliente?.celular ?? ''}?text=${encodeURIComponent(lineas.join('\n'))}`;
 }
 
 // ---------- Abonos ----------
@@ -536,6 +598,7 @@ async function abrirCuenta(c) {
 let modoDlgCuenta = 'cargar';
 let cuentaElegida = null;
 function pintarElegirCuenta() {
+  $('#lbl-celular-cuenta').hidden = cuentaElegida !== null; // una cuenta abierta ya tiene el suyo
   $('#elegir-cuenta').innerHTML = cuentas
     .map((c) => `<button type="button" data-elegir="${c.id}" aria-pressed="${c.id === cuentaElegida}"><span>${esc(c.nombre)}</span><span class="tenue">${cop(c.total)}</span></button>`)
     .join('');
@@ -549,7 +612,9 @@ async function dialogoCuenta(modo) {
   $('#elegir-cuenta').hidden = !cargar || cuentas.length === 0;
   $('#lbl-nombre-cuenta').textContent = cargar && cuentas.length ? 'O abre una cuenta nueva' : 'Nombre de la cuenta';
   $('#ok-cuenta').textContent = cargar ? 'Cargar' : 'Abrir cuenta';
-  $('#nombre-nueva-cuenta').value = '';
+  // Lo que ya se anotó en la venta en curso no se vuelve a escribir.
+  $('#nombre-nueva-cuenta').value = cargar ? $('#referencia').value.trim() : '';
+  $('#celular-nueva-cuenta').value = cargar ? $('#celular').value.trim() : '';
   $('#error-cuenta').hidden = true;
   pintarElegirCuenta();
   $('#dlg-cuenta').showModal();
@@ -561,10 +626,11 @@ function limpiarVenta() {
   carrito.clear();
   cuentaActiva = null;
   dividir = false;
-  for (const id of ['#descuento', '#referencia', '#recibido', '#motivo-descuento']) $(id).value = '';
+  for (const id of ['#descuento', '#referencia', '#celular', '#recibido', '#motivo-descuento']) $(id).value = '';
   for (const el of document.querySelectorAll('[data-parte]')) el.value = '';
   $('#bloque-descuento').hidden = true;
   $('#agregar-descuento').hidden = false;
+  $('#pista-celular').hidden = true;
   limpiarAvisosPanel();
   pintarProductos();
   pintarCarrito();
@@ -613,6 +679,7 @@ function pintarDiferencia() {
 }
 
 function mostrarCuadre(c) {
+  $('#enviar-whatsapp').hidden = true;
   ventaEnTicket = null;
   $('#anular').hidden = true;
   $('#ticket').innerHTML = htmlCuadre(c);
@@ -663,6 +730,8 @@ function mostrarTicket(v) {
   const anulada = v.estado === 'ANULADA';
   // Regla: solo un administrador anula.
   $('#anular').hidden = anulada || yo.rol !== 'ADMIN';
+  $('#enviar-whatsapp').hidden = anulada;
+  $('#enviar-whatsapp').href = enlaceWhatsapp(v);
   $('#ticket').innerHTML = `
     ${anulada ? `<p class="error"><b>VENTA ANULADA</b> · ${esc(fechaHora(v.anuladaEn))} · ${esc(v.anuladaPor?.nombre)}<br>Motivo: ${esc(v.motivoAnulacion)}</p>` : ''}
     <h3>Río Vivo Spa</h3>
@@ -736,7 +805,7 @@ function pintarHoy() {
     .join('');
   const q = $('#buscar-ventas').value.trim().toLowerCase();
   const lista = ventasHoy.filter((v) => FILTROS[filtroVentas].cumple(v) && (!q || [
-    String(v.id), v.referencia, v.usuario.nombre, ...v.items.map((i) => i.nombre),
+    String(v.id), v.referencia, v.cliente?.nombre, celularLegible(v.cliente?.celular), v.cliente?.celular, v.usuario.nombre, ...v.items.map((i) => i.nombre),
   ].some((t) => t && t.toLowerCase().includes(q))));
   const esAdmin = yo.rol === 'ADMIN';
   $('#tabla-hoy').innerHTML = lista.length
@@ -927,7 +996,7 @@ $('#form-cuenta').onsubmit = async (e) => {
     const items = modoDlgCuenta === 'cargar' ? itemsCarrito() : undefined;
     const c = cuentaElegida !== null
       ? await api('POST', `/api/cuentas/${cuentaElegida}/items`, { items })
-      : await api('POST', '/api/cuentas', { nombre, ...(items ? { items } : {}) });
+      : await api('POST', '/api/cuentas', { nombre, celular: $('#celular-nueva-cuenta').value.trim(), ...(items ? { items } : {}) });
     $('#dlg-cuenta').close();
     if (modoDlgCuenta === 'cargar') {
       limpiarVenta();
@@ -976,13 +1045,14 @@ $('#metodos').onclick = (e) => {
 };
 $('#cobrar').onclick = cobrar;
 $('#vaciar').onclick = () => {
-  const antes = { items: [...carrito], referencia: $('#referencia').value };
+  const antes = { items: [...carrito], referencia: $('#referencia').value, celular: $('#celular').value };
   limpiarVenta();
   aviso('Venta vaciada', false, {
     texto: 'Deshacer',
     fn: () => {
       for (const [id, cant] of antes.items) if (porId(id)) carrito.set(id, cant);
       $('#referencia').value = antes.referencia;
+      $('#celular').value = antes.celular;
       pintarProductos();
       pintarCarrito();
     },

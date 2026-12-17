@@ -428,6 +428,37 @@ const gd1 = await admin('POST', '/api/gastos', gF, k), gd2 = await admin('POST',
 ok(gd1.d.id === gd2.d.id, 'reintentar un gasto no lo duplica');
 await admin('POST', `/api/gastos/${gd1.d.id}/anular`);
 
+console.log('— Clientes por celular —');
+{
+const nCel = '3' + String(Date.now()).slice(-9), legible = `${nCel.slice(0, 3)} ${nCel.slice(3, 6)} ${nCel.slice(6)}`;
+const clientesHoy = async () => (await admin('GET', `/api/clientes?desde=${hoy}&hasta=${hoy}`)).d.clientes;
+const vCel = await otro('POST', '/api/ventas', { ...unidad, referencia: 'Laura ' + nu, celular: legible });
+ok(vCel.s === 201 && vCel.d.cliente.celular === '57' + nCel, 'la venta queda con el celular, con indicativo');
+ok((await otro('POST', '/api/ventas', { ...unidad, celular: '12345' })).s === 400, 'celular incompleto → 400, no se registra');
+const bc = (await otro('POST', '/api/clientes/buscar', { celular: '+57 ' + nCel })).d.cliente;
+ok(bc.nombre === 'Laura ' + nu && bc.compras === 1, 'al escribir el número se reconoce a la persona');
+const cc = await otro('POST', '/api/cuentas', { nombre: 'Cabaña ' + nu, celular: nCel, items: unidad.items });
+ok(cc.d.cliente.nombre === 'Laura ' + nu, 'la cuenta queda unida a la misma persona, sin cambiarle el nombre');
+await otro('POST', `/api/cuentas/${cc.d.id}/cobrar`, { metodoPago: 'TRANSFERENCIA' });
+const cs = await otro('POST', '/api/cuentas', { nombre: 'Tarde ' + nu, items: unidad.items });
+ok((await otro('PUT', `/api/cuentas/${cs.d.id}/cliente`, { celular: nCel })).d.cliente.celular === '57' + nCel, 'el celular se puede anotar después de abrir la cuenta');
+await otro('POST', `/api/cuentas/${cs.d.id}/cobrar`, { metodoPago: 'TRANSFERENCIA' });
+const fl = (await clientesHoy()).find((c) => c.celular === '57' + nCel);
+ok(fl.compras === 3 && fl.total === 60000 && fl.visitas === 1, 'reporte: tres compras del mismo día son una visita y 60.000');
+await otro('POST', '/api/ventas', { ...unidad, referencia: 'José  Pérez ' + nu });
+await otro('POST', '/api/ventas', { ...unidad, referencia: 'jose perez ' + nu });
+const fn = (await clientesHoy()).filter((c) => !c.id && /jos. +p.rez/i.test(c.nombre) && c.nombre.endsWith(nu));
+ok(fn.length === 1 && fn[0].compras === 2, 'sin celular, el mismo nombre con o sin tildes se suma junto');
+ok((await admin('GET', `/api/clientes/historial?nombre=${encodeURIComponent(fn[0].nombre)}`)).d.ventas.length === 2, 'historial por nombre');
+ok((await admin('GET', `/api/clientes/historial?id=${fl.id}`)).d.ventas.length === 3, 'historial por cliente');
+const rc = (await admin('GET', `/api/clientes?desde=${hoy}&hasta=${hoy}`)).d;
+ok(rc.clientes.reduce((s, c) => s + c.total, 0) + rc.sinDatos.total === (await reporte()).total, 'clientes + sin datos cuadra con el total vendido');
+ok((await otro('GET', `/api/clientes?desde=${hoy}&hasta=${hoy}`)).s === 403 && (await otro('DELETE', `/api/clientes/${fl.id}`)).s === 403, 'el vendedor no ve ni borra el listado de clientes');
+ok((await admin('GET', `/api/clientes/exportar?desde=${hoy}&hasta=${hoy}`)).t.includes(legible), 'exporta los clientes a Excel');
+await admin('DELETE', `/api/clientes/${fl.id}`);
+ok((await otro('GET', `/api/ventas/${vCel.d.id}`)).d.cliente === null && !(await clientesHoy()).some((c) => c.id === fl.id), 'borrar el celular conserva las ventas');
+}
+
 console.log('— Contraseñas e ingreso —');
 const malo = cliente();
 const intento = (clave) => malo('POST', '/api/login', { usuario: nu, clave });

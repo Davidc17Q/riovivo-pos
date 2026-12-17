@@ -77,6 +77,12 @@
           <span class="oculto">Cliente, mesa o habitación</span>
           <input type="text" id="referencia" maxlength="60" placeholder="Cliente, mesa o habitación (opcional)" autocomplete="off">
         </label>
+        <label class="referencia celular">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>
+          <span class="oculto">Celular del cliente</span>
+          <input type="tel" id="celular" maxlength="20" placeholder="Celular (opcional)" autocomplete="off" aria-describedby="pista-celular">
+        </label>
+        <p class="pista-celular" id="pista-celular" role="status" hidden></p>
         <div id="lineas"></div>
         <!-- Abonos de la cuenta: pagos anticipados que se descuentan al cobrar. -->
         <div class="abonos-cuenta" id="abonos-cuenta" hidden>
@@ -258,6 +264,7 @@
     <div class="ticket" id="ticket"></div>
     <div class="botones">
       <button class="btn peligro" id="anular" hidden>Anular venta</button>
+      <a class="btn" id="enviar-whatsapp" target="_blank" rel="noopener" hidden>Enviar por WhatsApp</a>
       <button class="btn" id="imprimir">Imprimir</button>
       <button class="btn primario" id="cerrar-ticket">Listo</button>
     </div>
@@ -269,6 +276,9 @@
       <div class="elegir-cuenta" id="elegir-cuenta" role="group" aria-label="Cuentas abiertas"></div>
       <label><span id="lbl-nombre-cuenta">O abre una cuenta nueva</span>
         <input type="text" id="nombre-nueva-cuenta" maxlength="60" placeholder="Ej. Laura Gómez, Habitación 3" autocomplete="off">
+      </label>
+      <label id="lbl-celular-cuenta">Celular (opcional)
+        <input type="tel" id="celular-nueva-cuenta" maxlength="20" placeholder="300 123 4567" autocomplete="off">
       </label>
       <p class="error" id="error-cuenta" role="alert" hidden></p>
       <div class="botones">
