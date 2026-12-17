@@ -17,6 +17,7 @@ import { rutasPedidosMesa } from './routes/pedidos-mesa';
 import { rutasGastos } from './routes/gastos';
 import { rutasClientes } from './routes/clientes';
 import { rutasCopia } from './routes/copia';
+import { rutasInicio } from './routes/inicio';
 import { ErrorHttp } from './util';
 
 const RAIZ = path.join(__dirname, '..');
@@ -69,6 +70,7 @@ app.register(rutasPedidosMesa);
 app.register(rutasGastos);
 app.register(rutasClientes);
 app.register(rutasCopia);
+app.register(rutasInicio);
 app.register(rutasAdmin);
 
 // Páginas: el servidor decide qué área puede abrir cada rol.

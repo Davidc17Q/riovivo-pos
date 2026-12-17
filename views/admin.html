@@ -140,6 +140,14 @@
         </div>
         <button type="button" class="btn primario fijo" id="descargar-copia">Descargar copia</button>
       </div>
+      <div class="panel copia" id="panel-inicio" hidden>
+        <div>
+          <h3>Empezar desde cero</h3>
+          <p class="tenue chico">Borra todo lo registrado en las pruebas para abrir con el POS limpio. Conserva productos, precios, usuarios y ajustes.</p>
+          <p class="chico" id="inicio-estado"></p>
+        </div>
+        <button type="button" class="btn peligro fijo" id="abrir-inicio">Empezar desde cero</button>
+      </div>
       <div class="ajustes">
         <form class="panel apilado" id="form-ajustes">
           <h3>QR de reseñas en el ticket</h3>
@@ -307,6 +315,22 @@
       <div class="botones">
         <button type="button" class="btn" data-cerrar>Cancelar</button>
         <button class="btn primario">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-inicio">
+    <form id="form-inicio">
+      <h2>Empezar desde cero</h2>
+      <p id="inicio-detalle" style="margin:0"></p>
+      <p class="tenue chico" style="margin:0">Primero se descarga una copia en este computador. Nadie debe estar vendiendo en este momento.</p>
+      <label>Escribe <b id="inicio-frase"></b> para confirmar
+        <input type="text" id="inicio-texto" autocomplete="off" required>
+      </label>
+      <p class="error" role="alert" hidden></p>
+      <div class="botones">
+        <button type="button" class="btn" data-cerrar>Cancelar</button>
+        <button class="btn rojo">Descargar copia y borrar</button>
       </div>
     </form>
   </dialog>

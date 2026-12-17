@@ -460,6 +460,10 @@ await admin('DELETE', `/api/clientes/${fl.id}`);
 ok((await otro('GET', `/api/ventas/${vCel.d.id}`)).d.cliente === null && !(await clientesHoy()).some((c) => c.id === fl.id), 'borrar el celular conserva las ventas');
 }
 
+console.log('— Empezar desde cero (sin ejecutarlo) —');
+ok((await caja('POST', '/api/inicio', { frase: 'EMPEZAR DESDE CERO' })).s === 403, 'el vendedor no puede borrar los datos');
+ok((await admin('POST', '/api/inicio', { frase: 'si' })).s === 400 && (await admin('GET', '/api/inicio')).d.ventas > 0, 'sin la frase exacta no se borra nada');
+
 console.log('— Copia de seguridad —');
 ok((await caja('GET', '/api/copia')).s === 403 && (await anon('GET', '/api/copia')).s === 401, 'solo un administrador descarga la copia');
 {

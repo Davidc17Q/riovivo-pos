@@ -17,12 +17,9 @@ Dirección del POS: https://riovivo-pos.up.railway.app
       - `admin`: todo, incluidos los abonos.
 - [ ] **Ajustes.** Métodos de pago (efectivo y transferencia), tope de descuento y enlace de reseñas.
 - [ ] **Precios.** Revisa con ellos la lista de Productos, uno por uno.
-- [ ] **Limpiar las pruebas**, en este orden:
-      1. Pedidos: rechaza los pendientes de prueba.
-      2. Cuentas: anula los abonos de prueba y cancela las cuentas.
-      3. Ventas del día: anula las ventas de prueba, con el motivo "Prueba antes de abrir".
-      4. Gastos: anula los de prueba.
-      5. Cajas: cierra las que estén abiertas.
+- [ ] **Limpiar las pruebas.** Administración → Ajustes → "Empezar desde cero". Descarga una copia y borra ventas, cajas,
+      cuentas, abonos, pedidos, gastos, clientes y movimientos. Conserva productos, precios, usuarios y ajustes.
+      Se puede repetir durante 48 horas desde la primera vez; después la opción desaparece.
 
 ## 2. En la videollamada: dejarlo instalado (10 minutos)
 
@@ -55,7 +52,8 @@ Que lo hagan ellos, no tú. Marca lo que salga bien.
 | 11 | El administrador anula las ventas del ensayo | Salen tachadas y no suman |
 | 12 | Cerrar caja contando el efectivo | La cajera no ve la diferencia; el administrador sí |
 
-Al terminar, abrir la caja de verdad.
+Al terminar: Ajustes → **"Empezar desde cero"** otra vez para borrar el ensayo, revisar las unidades en Inventario y abrir la caja de verdad.
+**Nunca usarlo después de la primera venta real.**
 
 ## 4. Cada día
 

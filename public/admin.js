@@ -430,6 +430,7 @@ async function cargarAjustes() {
   $('#a-comandas').checked = a.comandas;
   aplicarAjustes(a);
   pintarCopia();
+  cargarInicio().catch(() => {});
   $('#error-ajustes').hidden = true;
   pintarPrevia();
 }
@@ -439,23 +440,26 @@ function pintarCopia() {
   try { cuando = localStorage.getItem('admin.copia'); } catch { /* sin almacenamiento */ }
   $('#copia-ultima').textContent = cuando ? `Última descarga en este equipo: ${fechaHora(cuando)}` : 'Aún no se ha descargado en este equipo.';
 }
+/** Descarga la copia completa o lanza el error (si se corta, no queda un archivo a medias). */
+async function bajarCopia() {
+  const r = await fetch('/api/copia').catch(() => { throw new Error('No hay conexión con el servidor. Intenta de nuevo.'); });
+  if (r.status === 401) { location.href = '/login?vencida=1'; throw new Error('Sesión vencida'); }
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || 'No se pudo preparar la copia');
+  const datos = await r.blob().catch(() => { throw new Error('La descarga se cortó. Intenta de nuevo.'); });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(datos);
+  a.download = `riovivo-copia-${hoyIso()}.json.gz`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  try { localStorage.setItem('admin.copia', new Date().toISOString()); } catch { /* sin almacenamiento */ }
+  pintarCopia();
+}
 $('#descargar-copia').onclick = async () => {
   const boton = $('#descargar-copia');
   boton.disabled = true;
   boton.textContent = 'Preparando…';
   try {
-    const r = await fetch('/api/copia').catch(() => { throw new Error('No hay conexión con el servidor. Intenta de nuevo.'); });
-    if (r.status === 401) { location.href = '/login?vencida=1'; return; }
-    if (!r.ok) throw new Error((await r.json().catch(() => null))?.error || 'No se pudo preparar la copia');
-    // Si la descarga se corta a la mitad, falla aquí y no queda un archivo incompleto.
-    const datos = await r.blob().catch(() => { throw new Error('La descarga se cortó. Intenta de nuevo.'); });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(datos);
-    a.download = `riovivo-copia-${hoyIso()}.json.gz`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    try { localStorage.setItem('admin.copia', new Date().toISOString()); } catch { /* sin almacenamiento */ }
-    pintarCopia();
+    await bajarCopia();
     aviso('Copia descargada. Súbela a tu carpeta privada.');
   } catch (err) {
     aviso(err.message, true);
@@ -464,6 +468,37 @@ $('#descargar-copia').onclick = async () => {
     boton.textContent = 'Descargar copia';
   }
 };
+
+// Empezar desde cero: solo antes de abrir (el servidor lo cierra 48 horas después de usarlo).
+let inicio = null;
+async function cargarInicio() {
+  inicio = await api('GET', '/api/inicio');
+  $('#panel-inicio').hidden = !inicio.disponible;
+  $('#inicio-estado').textContent = inicio.hasta
+    ? `Ya se usó. Se puede repetir hasta el ${fechaHora(inicio.hasta)}; después desaparece.`
+    : 'Úsalo cuando termine el ensayo. Se puede repetir durante 48 horas y después desaparece.';
+}
+$('#abrir-inicio').onclick = async () => {
+  try {
+    await cargarInicio();
+  } catch (err) {
+    return aviso(err.message, true);
+  }
+  if (!inicio.disponible) return;
+  const n = (c, uno, varios) => `${c} ${c === 1 ? uno : varios}`;
+  $('#inicio-detalle').textContent = `Se borran ${n(inicio.ventas, 'venta', 'ventas')}, ${n(inicio.cuentas, 'cuenta abierta', 'cuentas abiertas')}, ${n(inicio.gastos, 'gasto', 'gastos')} y ${n(inicio.clientes, 'cliente', 'clientes')}, además de cajas, abonos, pedidos y movimientos de inventario. No se puede deshacer desde el POS.`;
+  $('#inicio-frase').textContent = inicio.frase;
+  $('#form-inicio').reset();
+  abrir($('#dlg-inicio'));
+};
+alEnviar($('#dlg-inicio'), async () => {
+  const frase = $('#inicio-texto').value;
+  if (frase.trim().toUpperCase() !== inicio.frase) throw new Error(`Escribe ${inicio.frase} para confirmar.`);
+  await bajarCopia();
+  await api('POST', '/api/inicio', { frase });
+  aviso('Listo: el POS quedó en cero. Revisa el inventario antes de abrir.');
+  await cargarInicio();
+});
 $('#a-resena-url').oninput = pintarPrevia;
 $('#probar-enlace').onclick = () => {
   const url = $('#a-resena-url').value.trim();
