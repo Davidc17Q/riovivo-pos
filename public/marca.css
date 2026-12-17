@@ -580,3 +580,10 @@ main { max-width: none; }
 /* ---------- Conexión ---------- */
 #sin-conexion { position: fixed; inset: 0 0 auto; z-index: 100; padding: 10px 16px; background: #8f2f20; color: #fff; font-weight: 700; text-align: center; }
 #sin-conexion[hidden] { display: none; }
+
+.campo-categoria { border: 0; padding: 0; margin: 0; min-width: 0; }
+.campo-categoria legend { padding: 0; margin-bottom: 6px; font-weight: 600; font-size: .92rem; }
+.gasto-categorias { display: grid; gap: 14px; }
+.gasto-cat { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; align-items: baseline; }
+.gasto-cat > i { grid-column: 1 / -1; display: block; height: 6px; border-radius: 99px; background: #f1e8dd; overflow: hidden; }
+.gasto-cat > i > i { display: block; height: 100%; border-radius: 99px; background: #157480; }

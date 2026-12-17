@@ -377,6 +377,15 @@ const g2 = await admin('POST', '/api/gastos', { proveedor: 'E2E Aseo', concepto:
 ok(g2.s === 201 && g2.d.estado === 'PAGADO', 'gasto registrado como pagado de una vez');
 ok((await admin('GET', `/api/gastos/${g2.d.id}/foto`)).ct.startsWith('image/png'), 'la foto de la factura se guarda y se puede ver');
 ok((await admin('POST', '/api/gastos', { proveedor: 'x', concepto: 'y', valor: 1, foto: 'data:text/html;base64,PGI+' })).s === 400, 'solo se aceptan imágenes');
+const catDe = async () => (await admin('GET', '/api/gastos')).d.porCategoria.find((c) => c.categoria === 'Mantenimiento')?.total ?? 0;
+const cat0 = await catDe();
+const g3 = await admin('POST', '/api/gastos', { proveedor: 'E2E Técnico', concepto: 'Bomba', valor: 70000, categoria: 'Mantenimiento' });
+ok(g3.d.categoria === 'Mantenimiento' && await catDe() === cat0 + 70000, 'la categoría suma las facturas pagadas y pendientes');
+ok((await admin('POST', '/api/gastos', { proveedor: 'x', concepto: 'y', valor: 1, categoria: 'Inventada' })).s === 400, 'categoría desconocida → 400');
+await admin('PUT', `/api/gastos/${g3.d.id}`, { proveedor: 'E2E Técnico', concepto: 'Bomba', valor: 60000 });
+ok(await catDe() === cat0 + 60000, 'editar sin categoría conserva la que tenía');
+await admin('POST', `/api/gastos/${g3.d.id}/anular`);
+ok(await catDe() === cat0, 'un gasto anulado no cuenta en su categoría');
 await admin('POST', `/api/gastos/${g1.d.id}/anular`);
 await admin('POST', `/api/gastos/${g2.d.id}/anular`);
 ok((await deAdmin(cajaAb)).cuadre.efectivoEsperado === qG.efectivoEsperado, 'anular el gasto lo saca del cuadre');

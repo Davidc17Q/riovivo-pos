@@ -113,12 +113,15 @@
         </table>
       </div>
       <div class="cabecera" style="margin-top:22px">
-        <h3 style="margin:0">Pagados y anulados</h3>
+        <h3 style="margin:0">En qué se va la plata</h3>
         <div class="fila">
           <label class="fijo">Desde <input type="date" id="g-desde"></label>
           <label class="fijo">Hasta <input type="date" id="g-hasta"></label>
         </div>
       </div>
+      <p class="tenue chico" style="margin:0 0 8px">Facturas con fecha en ese período, pagadas o pendientes.</p>
+      <div class="panel gasto-categorias" id="gasto-categorias"></div>
+      <h3 style="margin-top:22px">Pagados y anulados</h3>
       <div class="panel tabla-caja">
         <table>
           <thead><tr><th>Proveedor y concepto</th><th>Factura</th><th>Pagado</th><th>Cómo</th><th class="num">Valor</th><th></th></tr></thead>
@@ -353,6 +356,10 @@
       <label>Proveedor <input type="text" id="g-proveedor" maxlength="80" list="lista-proveedores" required autocomplete="off" placeholder="Ej. Hielos El Nevado"></label>
       <datalist id="lista-proveedores"></datalist>
       <label>Concepto <input type="text" id="g-concepto" maxlength="120" required autocomplete="off" placeholder="Ej. hielo para el fin de semana"></label>
+      <fieldset class="campo-categoria">
+        <legend>Categoría</legend>
+        <div class="billetes" id="g-categorias"></div>
+      </fieldset>
       <div class="fila">
         <label>Valor <input type="text" id="g-valor" inputmode="numeric" required placeholder="0" autocomplete="off"></label>
         <label>N.º de factura (opcional) <input type="text" id="g-numero" maxlength="40" autocomplete="off"></label>

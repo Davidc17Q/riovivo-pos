@@ -14,9 +14,15 @@ const VALOR_MAXIMO = 500_000_000;
 const FOTO_MAXIMA = 3 * 1024 * 1024; // bytes, ya comprimida en el navegador
 const TIPOS_FOTO = ['image/jpeg', 'image/png', 'image/webp'];
 
+// "¿En qué se va la plata?": una sola por factura.
+const CATEGORIAS = [
+  'Insumos del spa', 'Alimentos y bebidas', 'Aseo', 'Servicios públicos', 'Mantenimiento',
+  'Nómina', 'Arriendo', 'Transporte', 'Impuestos', 'Otros',
+] as const;
+
 // Nunca se manda la foto en los listados: se pide aparte.
 const sinFoto = {
-  id: true, creadoEn: true, proveedor: true, concepto: true, numero: true, valor: true, fecha: true, vence: true,
+  id: true, creadoEn: true, proveedor: true, concepto: true, categoria: true, numero: true, valor: true, fecha: true, vence: true,
   nota: true, estado: true, pagadoEn: true, metodoPago: true, cajaId: true, fotoTipo: true,
   creadoPor: { select: { nombre: true } },
   pagadoPor: { select: { nombre: true } },
@@ -32,6 +38,8 @@ function datosGasto(b: Record<string, unknown>) {
   return {
     proveedor: texto(b.proveedor, 'Proveedor', 1, 80),
     concepto: texto(b.concepto, 'Concepto', 1, 120),
+    // Sin dato no se toca: una página abierta con la versión anterior no borra la categoría.
+    categoria: b.categoria === undefined ? undefined : opcion(b.categoria, 'Categoría', CATEGORIAS),
     numero: opcional(b.numero, 'Número de factura', 40),
     valor: entero(b.valor, 'Valor', 1, VALOR_MAXIMO),
     fecha: f,
@@ -77,9 +85,22 @@ export async function rutasGastos(app: FastifyInstance) {
     ]);
     const dia = hoy();
     const enSiete = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date(Date.now() + 7 * 86_400_000));
+    // Facturas con fecha en el rango, pagadas o no: lo que costó ese período.
+    const porCategoria = new Map<string, { categoria: string; total: number; cantidad: number; porPagar: number }>();
+    for (const g of [...resto, ...pendientes]) {
+      if (g.estado === 'ANULADO' || g.fecha < desde || g.fecha > hasta) continue;
+      const categoria = g.categoria ?? 'Sin categoría';
+      const c = porCategoria.get(categoria) ?? { categoria, total: 0, cantidad: 0, porPagar: 0 };
+      c.total += g.valor;
+      c.cantidad += 1;
+      if (g.estado === 'PENDIENTE') c.porPagar += g.valor;
+      porCategoria.set(categoria, c);
+    }
     return {
       desde,
       hasta,
+      categorias: CATEGORIAS,
+      porCategoria: [...porCategoria.values()].sort((a, b) => b.total - a.total),
       resumen: {
         pendiente: pendientes.reduce((s, g) => s + g.valor, 0),
         vencidos: pendientes.filter((g) => g.vence && g.vence < dia).length,

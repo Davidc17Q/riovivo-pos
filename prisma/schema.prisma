@@ -281,6 +281,8 @@ model Gasto {
   creadoPor   Usuario     @relation("GastoRegistradoPor", fields: [creadoPorId], references: [id])
   proveedor   String
   concepto    String
+  // Una de CATEGORIAS (src/routes/gastos.ts); null = sin categoría.
+  categoria   String?
   numero      String?
   valor       Int
   // Fechas de negocio como AAAA-MM-DD (sin hora).

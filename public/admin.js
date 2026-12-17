@@ -423,9 +423,18 @@ async function cargarGastos() {
   $('#g-vencidos').textContent = r.vencidos;
   $('#g-proximos').textContent = r.proximos;
   $('#g-pagado').textContent = cop(r.pagado);
+  const totalCat = gastos.porCategoria.reduce((s, c) => s + c.total, 0);
+  $('#gasto-categorias').innerHTML = gastos.porCategoria.length
+    ? gastos.porCategoria.map((c) => {
+        const pct = (c.total / totalCat) * 100;
+        return `<div class="gasto-cat"><span><b>${esc(c.categoria)}</b> <span class="tenue chico">${c.cantidad} ${c.cantidad === 1 ? 'factura' : 'facturas'}${c.porPagar ? ` · ${cop(c.porPagar)} por pagar` : ''}</span></span>
+          <span class="num"><b>${cop(c.total)}</b> <span class="tenue chico">${pct < 1 ? '<1' : Math.round(pct)} %</span></span>
+          <i aria-hidden="true"><i style="width:${pct}%"></i></i></div>`;
+      }).join('')
+    : '<p class="vacio">No hay facturas en estas fechas.</p>';
   const hoy = hoyCo();
   const enSiete = sumarDias(hoy, 7);
-  const titulo = (g) => `<b>${esc(g.proveedor)}</b><br><span class="tenue chico">${esc(g.concepto)}${g.nota ? ` · ${esc(g.nota)}` : ''}</span>`;
+  const titulo = (g) => `<b>${esc(g.proveedor)}</b><br><span class="tenue chico">${g.categoria ? `${esc(g.categoria)} · ` : ''}${esc(g.concepto)}${g.nota ? ` · ${esc(g.nota)}` : ''}</span>`;
   const foto = (g) => (g.fotoTipo ? `<button type="button" class="btn mini" data-foto="${g.id}">Foto</button>` : '');
   $('#tabla-pendientes').innerHTML = gastos.pendientes.length
     ? gastos.pendientes.map((g) => {
@@ -490,7 +499,32 @@ function reducirFoto(archivo) {
   });
 }
 
+let categoriaGasto = null;
+let categoriaAMano = false;
+function pintarCategoriasGasto() {
+  $('#g-categorias').innerHTML = (gastos.categorias ?? [])
+    .map((c) => `<button type="button" data-categoria="${esc(c)}" aria-pressed="${c === categoriaGasto}">${esc(c)}</button>`).join('');
+}
+$('#g-categorias').onclick = (e) => {
+  const b = e.target.closest('[data-categoria]');
+  if (!b) return;
+  categoriaGasto = b.dataset.categoria;
+  categoriaAMano = true;
+  pintarCategoriasGasto();
+};
+// Proveedor conocido: se propone la categoría de su última factura.
+$('#g-proveedor').addEventListener('input', () => {
+  if (categoriaAMano) return;
+  const p = $('#g-proveedor').value.trim().toLowerCase();
+  const previo = [...gastos.pendientes, ...gastos.gastos].filter((g) => g.categoria && g.proveedor.toLowerCase() === p).sort((a, b) => b.id - a.id)[0];
+  categoriaGasto = previo?.categoria ?? null;
+  pintarCategoriasGasto();
+});
+
 function abrirGasto(g) {
+  categoriaGasto = g?.categoria ?? null;
+  categoriaAMano = Boolean(g);
+  pintarCategoriasGasto();
   editandoGasto = g ?? null;
   fotoGasto = undefined;
   $('#form-gasto').reset();
@@ -542,9 +576,11 @@ $('#g-quitar-foto').onclick = () => {
   $('#g-quitar-foto').hidden = true;
 };
 alEnviar($('#dlg-gasto'), async () => {
+  if (!categoriaGasto) throw new Error('Elige la categoría del gasto');
   const datos = {
     proveedor: $('#g-proveedor').value,
     concepto: $('#g-concepto').value,
+    categoria: categoriaGasto,
     numero: $('#g-numero').value,
     valor: leerPesos($('#g-valor')) ?? 0,
     fecha: $('#g-fecha').value,
