@@ -12,8 +12,10 @@ Dirección del POS: https://riovivo-pos.up.railway.app
       Con o sin esa opción, descarga también la copia del POS cada noche (Administración → Ajustes → "Descargar copia").
 - [x] **Plan de Railway.** Hobby. Revisa que el pago esté al día: si se cancela, el POS se apaga.
 - [ ] **Un usuario por persona.** Nunca compartido: la caja, las ventas y los abonos quedan a nombre de quien entra.
-      - `ana` (Ana, registra los abonos): ya está creada, pero **sin contraseña**. Asígnasela en "Contraseña".
-      - `caja` (recepción): vende y cobra, no registra abonos.
+      - `ana` (Ana, toma las reservas por WhatsApp y registra los abonos): ya está creada, pero **sin contraseña**.
+        Asígnasela en "Contraseña" y revisa que tenga marcado "Puede registrar abonos".
+      - `caja` (recepción): vende y cobra. Puede crear reservas; para registrarles el abono, marca también
+        "Puede registrar abonos" en su usuario.
       - `admin`: todo, incluidos los abonos.
 - [ ] **Ajustes.** Métodos de pago (efectivo y transferencia), tope de descuento y enlace de reseñas.
 - [ ] **Precios.** Revisa con ellos la lista de Productos, uno por uno.
@@ -44,7 +46,7 @@ Que lo hagan ellos, no tú. Marca lo que salga bien.
 | 3 | Vender algo dividido: parte efectivo, parte transferencia | Solo deja cobrar cuando suma exacto |
 | 4 | Pedir desde la carta con un celular | Llega a WhatsApp y suena en Pedidos |
 | 5 | Aceptar ese pedido | Queda en la cuenta con el nombre de la persona |
-| 6 | Ana abona la mitad a esa cuenta | La cuenta muestra lo abonado y lo que falta |
+| 6 | Ana crea una reserva para mañana, le agrega un plan y le abona la mitad | La reserva muestra lo abonado y lo que falta, y la precuenta llega por WhatsApp |
 | 7 | La cajera cobra la cuenta | Solo cobra el saldo |
 | 8 | Agregar productos y recargar la página (F5) | La venta sigue ahí |
 | 9 | Desconectar el wifi e intentar cobrar; reconectar y cobrar otra vez | Franja roja, y al final **una sola** venta |
