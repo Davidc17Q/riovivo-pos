@@ -145,6 +145,7 @@ model Producto {
   items         VentaItem[]
   movimientos   MovimientoInventario[]
   enCuentas     CuentaItem[]
+  abonos        Abono[]
 }
 
 model Venta {
@@ -270,6 +271,9 @@ model Abono {
   monto        Int
   metodo       MetodoPago
   nota         String?
+  // Consumo al que se abonó (p. ej. un plan); nulo = a la cuenta en general.
+  productoId   Int?
+  producto     Producto?   @relation(fields: [productoId], references: [id], onDelete: SetNull)
   estado       EstadoAbono @default(ACTIVO)
   anuladoEn    DateTime?   @db.Timestamptz(3)
   anuladoPorId Int?

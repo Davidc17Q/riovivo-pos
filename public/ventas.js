@@ -264,6 +264,7 @@ function pintarCarrito() {
           </span>
           <button type="button" class="texto-btn" data-id="${id}" data-delta="-9999" aria-label="Quitar ${esc(p.nombre)} de la venta">Quitar</button>
           ${precioDe(id) === p.precio ? '' : `<span class="precio-normal tenue chico">Precio normal: ${cop(p.precio)}</span>`}
+          ${abonadoA(id) ? `<span class="abonado-linea">Abonado ${cop(abonadoA(id))} · ${saldoLinea(id) > 0 ? `falta ${cop(saldoLinea(id))}` : saldoLinea(id) === 0 ? 'pagado' : `a favor ${cop(-saldoLinea(id))}`}</span>` : ''}
         </div>`;
       }).join('')
     : '<p class="vacio">Toca un producto para agregarlo.</p>';
@@ -291,6 +292,7 @@ function pintarCarrito() {
     : cuentaActiva ? `Cobrar cuenta ${cop(t.porCobrar)}`
     : `Cobrar ${cop(t.total)}`;
   $('#vaciar').hidden = carrito.size === 0 || Boolean(cuentaActiva);
+  $('#precuenta').hidden = !cuentaActiva || carrito.size === 0;
   const max = ajustes?.descuentoMaxVendedor ?? 10;
   $('#tope-descuento').textContent = yo?.rol === 'ADMIN' ? '' : `Puedes dar hasta ${max} % sin administrador.`;
   $('#tope-descuento').hidden = yo?.rol === 'ADMIN';
@@ -567,6 +569,11 @@ function enlaceWhatsapp(v) {
 
 // ---------- Abonos ----------
 const puedeAbonar = () => Boolean(yo?.puedeAbonar);
+/** Lo abonado a un consumo de la cuenta activa, y lo que le falta. */
+const abonadoA = (id) => (cuentaActiva?.abonos ?? []).filter((a) => a.productoId === id).reduce((s, a) => s + a.monto, 0);
+const saldoLinea = (id) => precioDe(id) * (carrito.get(id) ?? 0) - abonadoA(id);
+/** "a Plan Alma" o "a la cuenta": el consumo ya pudo salir de la cuenta, pero el abono sigue. */
+const destinoDe = (a) => (a.productoId ? `a ${a.producto?.nombre ?? 'un consumo'}` : 'a la cuenta');
 
 function pintarAbonos() {
   const c = cuentaActiva;
@@ -576,7 +583,7 @@ function pintarAbonos() {
   $('#registrar-abono').hidden = !puedeAbonar();
   $('#lista-abonos').innerHTML = abonos.length
     ? abonos.map((a) => `<div class="abono">
-        <span>${pildora(a.metodo)} <span class="tenue chico">${diaHora(a.creadoEn)} · ${esc(a.usuario.nombre)}${a.nota ? ` · ${esc(a.nota)}` : ''}</span></span>
+        <span>${pildora(a.metodo)} <span class="tenue chico"><b class="destino-abono">${esc(destinoDe(a))}</b> · ${diaHora(a.creadoEn)} · ${esc(a.usuario.nombre)}${a.nota ? ` · ${esc(a.nota)}` : ''}</span></span>
         <b>${cop(a.monto)}</b>
         ${yo?.rol === 'ADMIN' ? `<button type="button" class="texto-btn" data-anular-abono="${a.id}" aria-label="Anular abono de ${cop(a.monto)}">Anular</button>` : ''}
       </div>`).join('')
@@ -591,14 +598,19 @@ function diaHora(iso) {
 let metodoAbono = 'TRANSFERENCIA';
 function pintarDialogoAbono() {
   const c = cuentaActiva;
-  const saldo = Math.max(0, c.total - c.abonado);
+  const destino = Number($('#destino-abono').value) || null;
+  // Lo que se muestra es el consumo elegido; o la cuenta, si el abono es general.
+  const total = destino ? precioDe(destino) * (carrito.get(destino) ?? 0) : c.total;
+  const abonado = destino ? abonadoA(destino) : c.abonado;
+  const saldo = Math.max(0, total - abonado);
   $('#resumen-abono').innerHTML = `
-    <div><span>Total de la cuenta</span><span class="num">${cop(c.total)}</span></div>
-    ${c.abonado ? `<div><span>Ya abonado</span><span class="num">− ${cop(c.abonado)}</span></div>` : ''}
-    <div class="total"><span>Saldo</span><span class="num">${cop(saldo)}</span></div>`;
-  const mitad = Math.round(c.total / 2);
+    <div><span>${destino ? `Total de ${esc(porId(destino).nombre)}` : 'Total de la cuenta'}</span><span class="num">${cop(total)}</span></div>
+    ${abonado ? `<div><span>Ya abonado</span><span class="num">− ${cop(abonado)}</span></div>` : ''}
+    <div class="total"><span>Falta</span><span class="num">${cop(saldo)}</span></div>
+    ${destino && c.abonado > abonado ? `<div class="tenue chico"><span>Toda la cuenta: falta ${cop(Math.max(0, c.saldo))}</span></div>` : ''}`;
+  const mitad = Math.round(total / 2);
   const rapidos = [];
-  if (c.total && mitad > c.abonado) rapidos.push(['La mitad', mitad - c.abonado]);
+  if (total && mitad > abonado) rapidos.push(['La mitad', mitad - abonado]);
   if (saldo) rapidos.push(['Todo el saldo', saldo]);
   const monto = leerPesos($('#monto-abono'));
   $('#rapidos-abono').innerHTML = rapidos
@@ -615,6 +627,12 @@ function dialogoAbono() {
   $('#titulo-abono').textContent = `Abono a ${cuentaActiva.nombre}`;
   $('#monto-abono').value = '';
   $('#nota-abono').value = '';
+  // Por defecto, el consumo más caro que aún debe algo (suele ser el plan que se reserva).
+  const lineas = [...carrito.keys()].map((id) => ({ id, total: precioDe(id) * carrito.get(id) }));
+  const sugerido = lineas.filter((l) => saldoLinea(l.id) > 0).sort((a, b) => b.total - a.total)[0];
+  $('#destino-abono').innerHTML = lineas.map((l) => `<option value="${l.id}">${esc(porId(l.id).nombre)} · ${cop(l.total)}</option>`).join('')
+    + '<option value="">Toda la cuenta, sin consumo específico</option>';
+  $('#destino-abono').value = sugerido ? String(sugerido.id) : '';
   $('#error-abono').hidden = true;
   $('#ok-abono').disabled = false;
   pintarDialogoAbono();
@@ -781,6 +799,39 @@ $('#tabla-cajas').onclick = abrirCaja;
 // Con bloque: un manejador on* que devuelve false cancela la tecla.
 $('#tabla-cajas').onkeydown = (e) => { if (e.key === 'Enter') abrirCaja(e); };
 $('#ir-caja').onclick = $('#ir-cerrar-caja').onclick = () => $('[data-vista=caja]').click();
+
+/** Precuenta: lo que lleva la cuenta, sus abonos y lo que falta. No es un comprobante de pago. */
+function mostrarPrecuenta() {
+  const c = cuentaActiva;
+  if (!c) return;
+  ventaEnTicket = null;
+  $('#anular').hidden = true;
+  const lineas = [...carrito].map(([id, cant]) => ({ id, cant, nombre: porId(id).nombre, precio: precioDe(id), total: precioDe(id) * cant, abonado: abonadoA(id) }));
+  const texto = [
+    '*Río Vivo Spa*', `Precuenta de ${c.nombre}`, fechaHora(new Date().toISOString()), '',
+    ...lineas.map((l) => `${l.cant} × ${l.nombre}: ${cop(l.total)}${l.abonado ? ` (abonado ${cop(l.abonado)})` : ''}`), '',
+    `Total consumos: ${cop(c.total)}`,
+    ...(c.abonado ? [`Abonos: − ${cop(c.abonado)}`] : []),
+    `*${c.saldo < 0 ? `A favor: ${cop(-c.saldo)}` : `Por pagar: ${cop(c.saldo)}`}*`, '',
+    'Este no es un comprobante de pago.',
+  ];
+  $('#enviar-whatsapp').hidden = false;
+  $('#enviar-whatsapp').href = `https://wa.me/${c.cliente?.celular ?? ''}?text=${encodeURIComponent(texto.join('\n'))}`;
+  $('#ticket').innerHTML = `
+    <h3>Río Vivo Spa</h3>
+    <p class="centro"><b>PRECUENTA</b><br><span class="tenue chico">No es un comprobante de pago</span></p>
+    <p class="centro tenue chico">Santa Fe de Antioquia<br>${esc(fechaHora(new Date().toISOString()))}<br>Cuenta: <b>${esc(c.nombre)}</b></p>
+    <table>
+      <thead><tr><th>Cant.</th><th>Detalle</th><th class="num">Valor</th></tr></thead>
+      <tbody>${lineas.map((l) => `<tr><td>${l.cant}</td><td>${esc(l.nombre)}<br><span class="tenue chico">${cop(l.precio)} c/u${l.abonado ? ` · abonado ${cop(l.abonado)}` : ''}</span></td><td class="num">${cop(l.total)}</td></tr>`).join('')}</tbody>
+    </table>
+    <div class="totales">
+      <div><span>Total consumos</span><span>${cop(c.total)}</span></div>
+      ${c.abonos.map((a) => `<div><span>Abono ${esc(destinoDe(a))} <span class="tenue chico">(${METODOS[a.metodo].toLowerCase()}, ${esc(diaHora(a.creadoEn))})</span></span><span>− ${cop(a.monto)}</span></div>`).join('')}
+      <div class="total"><span>${c.saldo < 0 ? 'A favor' : 'Por pagar'}</span><span>${cop(Math.abs(c.saldo))}</span></div>
+    </div>`;
+  $('#dlg-ticket').showModal();
+}
 
 function mostrarTicket(v) {
   ventaEnTicket = v;
@@ -971,6 +1022,7 @@ $('#a-cuenta').onclick = () => dialogoCuenta('cargar');
 $('#registrar-abono').onclick = dialogoAbono;
 $('#cancelar-abono').onclick = () => $('#dlg-abono').close();
 $('#monto-abono').addEventListener('input', pintarDialogoAbono);
+$('#destino-abono').onchange = () => { $('#monto-abono').value = ''; pintarDialogoAbono(); };
 $('#rapidos-abono').onclick = (e) => {
   const b = e.target.closest('[data-rapido]');
   if (!b) return;
@@ -992,7 +1044,8 @@ $('#form-abono').onsubmit = async (e) => {
   try {
     const id = cuentaActiva.id;
     const nota = $('#nota-abono').value.trim();
-    await api('POST', `/api/cuentas/${id}/abonos`, { monto, metodo: metodoAbono, ...(nota ? { nota } : {}) });
+    const productoId = Number($('#destino-abono').value) || null;
+    await api('POST', `/api/cuentas/${id}/abonos`, { monto, metodo: metodoAbono, productoId, ...(nota ? { nota } : {}) });
     $('#dlg-abono').close();
     aviso(`Abono de ${cop(monto)} registrado`);
     if (cuentaActiva?.id === id) usarCuenta(await api('GET', `/api/cuentas/${id}`));
@@ -1159,6 +1212,7 @@ $('#form-anular').onsubmit = async (e) => {
   boton.disabled = false;
 };
 $('#imprimir').onclick = () => window.print();
+$('#precuenta').onclick = mostrarPrecuenta;
 $('#cerrar-ticket').onclick = () => $('#dlg-ticket').close();
 
 // ---------- Pedidos de las mesas (carta → POS) ----------

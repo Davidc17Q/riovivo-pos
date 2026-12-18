@@ -612,3 +612,8 @@ a.btn, a.texto-btn { display: inline-flex; align-items: center; justify-content:
 }
 .precio-linea svg { width: 14px; height: 14px; color: var(--verde); }
 .precio-normal { grid-column: 1 / -1; }
+
+/* Abono hecho a un consumo: va debajo de su línea, en el mismo tono que la caja de abonos. */
+.abonado-linea { grid-column: 1 / -1; justify-self: start; padding: 3px 9px; border-radius: 8px; background: #fdf0d8; color: #7a4f17; font-size: .82rem; font-weight: 600; }
+.destino-abono { color: var(--tinta); font-weight: 600; }
+.ticket .totales > div > span:last-child { white-space: nowrap; }

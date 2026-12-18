@@ -64,6 +64,7 @@
           <h2 id="titulo-venta">Venta en curso</h2>
           <span class="cabecera-acciones">
             <button type="button" class="texto-btn" id="vaciar" hidden>Vaciar</button>
+            <button type="button" class="texto-btn" id="precuenta" hidden>Ver precuenta</button>
             <button type="button" class="sonido-venta" id="sonido-venta" aria-pressed="true" title="Sonido al confirmar la venta">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path class="ondas" d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/><path class="mudo" d="m22 9-6 6M16 9l6 6"/></svg>
               <span class="oculto" id="texto-sonido-venta">Sonido activado</span>
@@ -307,6 +308,8 @@
   <dialog id="dlg-abono">
     <form id="form-abono">
       <h2 id="titulo-abono">Registrar abono</h2>
+      <label for="destino-abono">Para qué es</label>
+      <select id="destino-abono"></select>
       <div class="totales" id="resumen-abono"></div>
       <label for="monto-abono">Valor del abono</label>
       <input type="text" id="monto-abono" inputmode="numeric" placeholder="0" autocomplete="off">

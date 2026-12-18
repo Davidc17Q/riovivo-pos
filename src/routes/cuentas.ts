@@ -23,7 +23,7 @@ const conItems = {
   abonos: {
     where: { estado: 'ACTIVO' },
     orderBy: { id: 'asc' },
-    select: { id: true, creadoEn: true, monto: true, metodo: true, nota: true, usuario: { select: { nombre: true } } },
+    select: { id: true, creadoEn: true, monto: true, metodo: true, nota: true, productoId: true, producto: { select: { nombre: true } }, usuario: { select: { nombre: true } } },
   },
 } as const;
 
@@ -207,17 +207,21 @@ export async function rutasCuentas(app: FastifyInstance) {
     const monto = entero(b.monto, 'Valor del abono', 1, 100_000_000);
     const metodo = opcion(b.metodo, 'Método de pago', ['EFECTIVO', 'TARJETA', 'TRANSFERENCIA'] as const);
     const nota = typeof b.nota === 'string' && b.nota.trim() ? texto(b.nota.trim(), 'Nota', 1, 120) : null;
+    const productoId = b.productoId === undefined || b.productoId === null ? null : entero(b.productoId, 'Consumo', 1, 999_999_999);
     const { metodosPago } = await leerAjustes();
     if (!(metodosPago as string[]).includes(metodo)) throw new ErrorHttp(400, 'Ese método de pago no está habilitado en este negocio');
     const abono = await prisma.$transaction((tx) => unaVez(tx, req, async () => {
       await cuentaAbierta(tx, id);
+      if (productoId && !(await tx.cuentaItem.findUnique({ where: { cuentaId_productoId: { cuentaId: id, productoId } } }))) {
+        throw new ErrorHttp(409, 'Ese consumo ya no está en la cuenta');
+      }
       // El abono entra a la caja abierta de quien lo registra. En efectivo es obligatoria:
       // la plata va a un cajón y ese cajón tiene que cuadrar.
       const cajas = await tx.$queryRaw<{ id: number }[]>`
         SELECT id FROM "SesionCaja" WHERE "usuarioId" = ${yo.id} AND estado = 'ABIERTA' FOR SHARE`;
       const cajaId = cajas[0]?.id ?? null;
       if (metodo === 'EFECTIVO' && !cajaId) throw new ErrorHttp(409, 'Para recibir un abono en efectivo, abre primero tu caja.');
-      return tx.abono.create({ data: { cuentaId: id, usuarioId: yo.id, cajaId, monto, metodo, nota } });
+      return tx.abono.create({ data: { cuentaId: id, usuarioId: yo.id, cajaId, monto, metodo, nota, productoId } });
     }, (abonoId) => tx.abono.findUniqueOrThrow({ where: { id: abonoId } })));
     return reply.code(201).send(abono);
   });
