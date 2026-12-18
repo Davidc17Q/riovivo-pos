@@ -273,12 +273,15 @@ tr.anulada .pago-pill { text-decoration: none; }
   border-radius: 99px; background: #ad5137; color: #fff; font-size: .72rem; font-weight: 700; font-variant-numeric: tabular-nums;
 }
 .modo-cuenta {
-  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 10px;
+  /* Datos y botones en dos bloques: si no caben lado a lado (la venta va en una columna angosta),
+     los botones bajan a su propia fila en vez de apretar el nombre. */
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px;
   padding: 12px 20px; background: linear-gradient(135deg, #1aa0ae, var(--verde) 70%); color: #fff;
 }
-.modo-cuenta span { grid-column: 1; font-size: .74rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; opacity: .85; }
-.modo-cuenta b { grid-column: 1; font-family: var(--marca); font-size: 1.25rem; line-height: 1.2; overflow-wrap: anywhere; }
-.modo-cuenta .texto-btn { grid-column: 2; grid-row: 1 / span 2; color: #fff; text-decoration: none; border: 1px solid rgba(255, 255, 255, .5); border-radius: 10px; padding: 0 10px; }
+.info-cuenta { flex: 1 1 180px; min-width: 0; display: grid; gap: 2px; }
+.info-cuenta span { font-size: .74rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; opacity: .85; }
+.info-cuenta b { font-family: var(--marca); font-size: 1.25rem; line-height: 1.2; overflow-wrap: break-word; }
+.modo-cuenta .texto-btn { color: #fff; text-decoration: none; border: 1px solid rgba(255, 255, 255, .5); border-radius: 10px; padding: 0 12px; white-space: nowrap; }
 .modo-cuenta .texto-btn:hover { color: #fff; background: rgba(255, 255, 255, .14); }
 .pie-venta .a-cuenta { width: 100%; min-height: 46px; border-radius: 12px; border-color: var(--verde); color: var(--verde); background: #fff; font-weight: 600; }
 .pie-venta .a-cuenta:hover { background: var(--verde-claro); }
@@ -619,16 +622,20 @@ a.btn, a.texto-btn { display: inline-flex; align-items: center; justify-content:
 .ticket .totales > div > span:last-child { white-space: nowrap; }
 
 /* ---------- Reservas ---------- */
-.modo-cuenta small { grid-column: 1; font-size: .85rem; opacity: .92; overflow-wrap: anywhere; }
-.modo-cuenta .acciones-cuenta { grid-column: 2; grid-row: 1 / span 3; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.info-cuenta small { font-size: .85rem; line-height: 1.35; opacity: .92; overflow-wrap: break-word; }
+.modo-cuenta .acciones-cuenta { flex: 0 1 auto; max-width: 100%; display: flex; flex-wrap: wrap; gap: 6px; }
 .modo-cuenta .acciones-cuenta .texto-btn { min-height: 40px; }
 .modo-cuenta .texto-btn.llego { background: #fff; color: var(--verde); border-color: #fff; font-weight: 700; }
 .modo-cuenta .texto-btn.llego:hover { background: var(--verde-claro); color: var(--verde); }
 .cuando-reserva { font-weight: 600; color: var(--tinta); font-size: .9rem; }
 .cuando-reserva.pasada { color: #8a5a1c; }
 #lista-reservas { margin-bottom: 4px; }
+/* Con los tres botones de una reserva, van siempre en su fila y parejos. */
+.modo-cuenta:has(.llego:not([hidden])) .acciones-cuenta { flex-basis: 100%; }
+.modo-cuenta:has(.llego:not([hidden])) .acciones-cuenta .texto-btn { flex: 1 1 auto; }
 @media (max-width: 560px) {
-  .modo-cuenta .acciones-cuenta { grid-column: 1 / -1; grid-row: auto; justify-content: flex-start; margin-top: 8px; }
+  .modo-cuenta .acciones-cuenta { flex-basis: 100%; }
+  .modo-cuenta .acciones-cuenta .texto-btn { flex: 1 1 auto; }
 }
 
 /* ---------- Facturas de gasto con detalle ---------- */
