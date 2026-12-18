@@ -13,6 +13,9 @@ import { cancelarComandas, crearComandas } from './comandas';
 
 type Tx = Prisma.TransactionClient;
 
+/** Minutos en que quien registró un abono puede eliminarlo sin un administrador. */
+export const MINUTOS_PARA_QUITAR = 10;
+
 const conItems = {
   cliente: { select: { nombre: true, celular: true } },
   abiertaPor: { select: { nombre: true } },
@@ -23,7 +26,7 @@ const conItems = {
   abonos: {
     where: { estado: 'ACTIVO' },
     orderBy: { id: 'asc' },
-    select: { id: true, creadoEn: true, monto: true, metodo: true, nota: true, productoId: true, producto: { select: { nombre: true } }, usuario: { select: { nombre: true } } },
+    select: { id: true, creadoEn: true, monto: true, metodo: true, nota: true, productoId: true, usuarioId: true, producto: { select: { nombre: true } }, usuario: { select: { nombre: true } } },
   },
 } as const;
 
@@ -265,15 +268,23 @@ export async function rutasCuentas(app: FastifyInstance) {
     return reply.code(201).send(abono);
   });
 
-  // Anular un abono (por ejemplo, si se devolvió el dinero). Solo un administrador.
+  // Eliminar un abono (registrado por error, o se devolvió el dinero). No se borra: queda ANULADO
+  // con quién y cuándo, y deja de contar en la cuenta y en la caja. Quien lo registró puede
+  // quitarlo en los primeros minutos, mientras su caja siga abierta; después, solo un administrador.
   app.post('/api/abonos/:id/anular', async (req) => {
     const id = idDeUrl(req.params);
     const yo = req.usuario!;
-    if (yo.rol !== 'ADMIN') throw new ErrorHttp(403, 'Solo un administrador puede anular un abono');
     await prisma.$transaction(async (tx) => {
-      const a = await tx.abono.findUnique({ where: { id } });
-      if (!a || a.estado !== 'ACTIVO') throw new ErrorHttp(404, 'Abono no encontrado o ya anulado');
+      const a = await tx.abono.findUnique({ where: { id }, include: { caja: { select: { estado: true } } } });
+      if (!a || a.estado !== 'ACTIVO') throw new ErrorHttp(404, 'Abono no encontrado o ya eliminado');
       await cuentaAbierta(tx, a.cuentaId);
+      if (yo.rol !== 'ADMIN') {
+        if (a.usuarioId !== yo.id) throw new ErrorHttp(403, 'Solo quien registró el abono o un administrador puede eliminarlo');
+        if (Date.now() - a.creadoEn.getTime() > MINUTOS_PARA_QUITAR * 60_000) {
+          throw new ErrorHttp(403, `Pasaron más de ${MINUTOS_PARA_QUITAR} minutos desde que lo registraste. Pídele a un administrador que lo elimine.`);
+        }
+        if (a.caja?.estado === 'CERRADA') throw new ErrorHttp(409, 'Tu caja ya se cerró con este abono. Pídele a un administrador que lo elimine.');
+      }
       await tx.abono.update({ where: { id }, data: { estado: 'ANULADO', anuladoEn: new Date(), anuladoPorId: yo.id } });
     });
     return { ok: true };
@@ -286,7 +297,7 @@ export async function rutasCuentas(app: FastifyInstance) {
     await prisma.$transaction(async (tx) => {
       await cuentaAbierta(tx, id);
       if (await tx.abono.count({ where: { cuentaId: id, estado: 'ACTIVO' } })) {
-        throw new ErrorHttp(409, 'Esta cuenta tiene abonos. Un administrador debe anularlos (y devolver el dinero) antes de cancelarla.');
+        throw new ErrorHttp(409, 'Esta cuenta tiene abonos. Elimínalos (y devuelve el dinero) antes de cancelarla.');
       }
       const n = await tx.cuentaItem.count({ where: { cuentaId: id } });
       if (n > 0 && yo.rol !== 'ADMIN') throw new ErrorHttp(403, 'Solo un administrador puede cancelar una cuenta con consumos');

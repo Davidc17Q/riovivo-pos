@@ -682,3 +682,8 @@ a.btn, a.texto-btn { display: inline-flex; align-items: center; justify-content:
   #g-categorias { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .kpi small.tenue { display: block; margin-top: 2px; font-size: .78rem; }
+/* Abonos: en pantallas angostas el valor y "Eliminar abono" bajan juntos bajo el detalle. */
+.abono { flex-wrap: wrap; }
+.abono > span { flex: 1 1 200px; }
+.abono > b { margin-left: auto; }
+.abono .quitar-abono { flex: none; margin-left: auto; min-height: 32px; color: var(--rojo); font-size: .82rem; }

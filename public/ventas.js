@@ -588,7 +588,17 @@ const saldoLinea = (id) => precioDe(id) * (carrito.get(id) ?? 0) - abonadoA(id);
 /** "a Plan Alma" o "a la cuenta": el consumo ya pudo salir de la cuenta, pero el abono sigue. */
 const destinoDe = (a) => (a.productoId ? `a ${a.producto?.nombre ?? 'un consumo'}` : 'a la cuenta');
 
+// Quien lo registró lo puede quitar en los primeros minutos (el servidor lo confirma); después, un administrador.
+const MINUTOS_PARA_QUITAR = 10;
+const puedeQuitar = (a) => yo?.rol === 'ADMIN' || (a.usuarioId === yo?.id && Date.now() - new Date(a.creadoEn).getTime() < MINUTOS_PARA_QUITAR * 60_000);
+let relojAbonos;
+
 function pintarAbonos() {
+  // Al vencer la ventana, el botón se va solo.
+  clearTimeout(relojAbonos);
+  const propios = (cuentaActiva?.abonos ?? []).filter((a) => yo?.rol !== 'ADMIN' && a.usuarioId === yo?.id)
+    .map((a) => new Date(a.creadoEn).getTime() + MINUTOS_PARA_QUITAR * 60_000 - Date.now()).filter((ms) => ms > 0);
+  if (propios.length) relojAbonos = setTimeout(pintarAbonos, Math.min(...propios) + 500);
   const c = cuentaActiva;
   const abonos = c?.abonos ?? [];
   $('#abonos-cuenta').hidden = !c || (!abonos.length && !puedeAbonar());
@@ -598,7 +608,7 @@ function pintarAbonos() {
     ? abonos.map((a) => `<div class="abono">
         <span>${pildora(a.metodo)} <span class="tenue chico"><b class="destino-abono">${esc(destinoDe(a))}</b> · ${diaHora(a.creadoEn)} · ${esc(a.usuario.nombre)}${a.nota ? ` · ${esc(a.nota)}` : ''}</span></span>
         <b>${cop(a.monto)}</b>
-        ${yo?.rol === 'ADMIN' ? `<button type="button" class="texto-btn" data-anular-abono="${a.id}" aria-label="Anular abono de ${cop(a.monto)}">Anular</button>` : ''}
+        ${puedeQuitar(a) ? `<button type="button" class="texto-btn quitar-abono" data-anular-abono="${a.id}" aria-label="Eliminar abono de ${cop(a.monto)}">Eliminar abono</button>` : ''}
       </div>`).join('')
     : '<p class="tenue chico" style="margin:0">Sin abonos todavía.</p>';
 }
@@ -1097,11 +1107,15 @@ $('#form-abono').onsubmit = async (e) => {
 $('#lista-abonos').onclick = async (e) => {
   const b = e.target.closest('[data-anular-abono]');
   if (!b) return;
-  if (!(await confirmar('¿Anular este abono? Hazlo solo si se le devolvió el dinero a la persona.', 'Anular abono'))) return;
+  const a = cuentaActiva.abonos.find((x) => x.id === Number(b.dataset.anularAbono));
+  if (!a) return;
+  const texto = `¿Eliminar el abono de ${cop(a.monto)} (${METODOS[a.metodo].toLowerCase()}) ${destinoDe(a)}? Deja de contar en la cuenta y en la caja, y queda anotado que lo eliminaste tú.`
+    + (a.metodo === 'EFECTIVO' ? ' Si el efectivo ya entró al cajón, sácalo o devuélvelo.' : ' Si la persona ya pagó, devuélvele el dinero.');
+  if (!(await confirmar(texto, 'Eliminar abono'))) return;
   try {
     const id = cuentaActiva.id;
-    await api('POST', `/api/abonos/${b.dataset.anularAbono}/anular`);
-    aviso('Abono anulado');
+    await api('POST', `/api/abonos/${a.id}/anular`);
+    aviso('Abono eliminado');
     if (cuentaActiva?.id === id) usarCuenta(await api('GET', `/api/cuentas/${id}`));
     cargarCuentas().catch(() => {});
   } catch (err) {

@@ -400,8 +400,8 @@ await admin('POST', `/api/abonos/${abP.d.id}/anular`);
 const cAbD = (await caja('GET', `/api/cuentas/${cAb}`)).d;
 ok(cAbD.abonado === mitad + 5000 && cAbD.saldo === tot - mitad - 5000, 'la cuenta muestra lo abonado y el saldo');
 ok((await caja('POST', `/api/cuentas/${cAb}/cancelar`)).s === 409, 'no se cancela una cuenta con abonos');
-ok((await otro('POST', `/api/abonos/${abE.d.id}/anular`)).s === 403, 'solo un administrador anula abonos');
-ok((await admin('POST', `/api/abonos/${abE.d.id}/anular`)).s === 200 && (await deAdmin(cajaAb)).cuadre.efectivoEsperado === qA.efectivoEsperado, 'anular un abono lo saca del cuadre');
+ok((await caja('POST', `/api/abonos/${abE.d.id}/anular`)).s === 403, 'un abono ajeno solo lo elimina un administrador');
+ok((await otro('POST', `/api/abonos/${abE.d.id}/anular`)).s === 200 && (await deAdmin(cajaAb)).cuadre.efectivoEsperado === qA.efectivoEsperado, 'eliminar un abono (quien lo registró, enseguida) lo saca del cuadre');
 ok((await otro('POST', `/api/cuentas/${cAb}/cobrar`, { pagos: [{ metodo: 'EFECTIVO', monto: tot }] })).s === 400, 'cobrar el total completo habiendo abonos → 400');
 const qC = (await deAdmin(cajaAb)).cuadre;
 const cob = await otro('POST', `/api/cuentas/${cAb}/cobrar`, { metodoPago: 'EFECTIVO' });
@@ -608,7 +608,14 @@ console.log('— Sesión cambiada en otra pestaña —');
   const abP = await otro('POST', `/api/cuentas/${cAb.id}/abonos`, { monto: 1000, metodo: 'TRANSFERENCIA' });
   ok(abP.s === 201, 'con el permiso recién dado abona sin volver a entrar');
   await admin('PUT', `/api/usuarios/${uOtro.id}`, { puedeAbonar: false });
-  await admin('POST', `/api/abonos/${abP.d.id}/anular`);
+
+  // Eliminar un abono: quien lo registró, en los primeros minutos; si no, un administrador.
+  ok((await otro('GET', `/api/cuentas/${cAb.id}`)).d.abonos[0].usuarioId === uOtro.id, 'cada abono dice quién lo registró');
+  ok((await caja('POST', `/api/abonos/${abP.d.id}/anular`)).s === 403, 'otro vendedor no elimina un abono ajeno');
+  const qa = await otro('POST', `/api/abonos/${abP.d.id}/anular`);
+  ok(qa.s === 200 && (await otro('GET', `/api/cuentas/${cAb.id}`)).d.abonado === 0, 'quien lo registró lo elimina enseguida y deja de contar');
+  ok((await otro('POST', `/api/abonos/${abP.d.id}/anular`)).s === 404, 'un abono eliminado no se elimina dos veces');
+  ok((await otro('POST', `/api/cuentas/${cAb.id}/cancelar`)).s === 403, 'la cuenta con consumos la sigue cancelando solo un administrador');
   await admin('POST', `/api/cuentas/${cAb.id}/cancelar`);
 }
 
