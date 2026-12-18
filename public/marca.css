@@ -630,3 +630,48 @@ a.btn, a.texto-btn { display: inline-flex; align-items: center; justify-content:
 @media (max-width: 560px) {
   .modo-cuenta .acciones-cuenta { grid-column: 1 / -1; grid-row: auto; justify-content: flex-start; margin-top: 8px; }
 }
+
+/* ---------- Facturas de gasto con detalle ---------- */
+#dlg-gasto { width: min(640px, calc(100vw - 32px)); }
+.fila > .ancho { flex: 2 1 220px; }
+.periodo-gastos { margin: 4px 0 0; }
+.periodo-gastos > span { flex: 2 1 260px; align-self: center; }
+.vence-gasto .billetes { grid-template-columns: repeat(3, 1fr); margin: 6px 0 0; }
+.detalle-factura { display: grid; gap: 10px; margin: 0; padding: 12px 14px 14px; border: 1px solid var(--borde); border-radius: 12px; min-width: 0; }
+.detalle-factura legend { padding: 0 6px; font-weight: 600; }
+.detalle-factura > .btn { justify-self: start; }
+#g-lineas { display: grid; gap: 10px; }
+.linea-gasto {
+  display: grid; gap: 6px 10px; align-items: end;
+  grid-template-columns: minmax(0, 1fr) 84px 120px minmax(84px, auto) auto;
+  grid-template-areas: "desc cant costo total quitar";
+  padding-bottom: 10px; border-bottom: 1px dashed var(--borde);
+}
+.linea-gasto:last-child { padding-bottom: 0; border-bottom: 0; }
+.linea-gasto .desc { grid-area: desc; min-width: 0; }
+.linea-gasto .cant { grid-area: cant; }
+.linea-gasto .costo { grid-area: costo; }
+.linea-gasto label { font-size: .8rem; }
+.linea-gasto input { width: 100%; min-width: 0; }
+.linea-gasto .total-linea { grid-area: total; display: grid; justify-items: end; min-height: 44px; align-content: center; }
+.linea-gasto .total-linea b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.linea-gasto .quitar { grid-area: quitar; min-height: 44px; color: var(--rojo); }
+.totales-factura { display: grid; gap: 10px; }
+#g-subtotal-fila { display: flex; justify-content: space-between; gap: 12px; }
+#g-subtotal-fila[hidden] { display: none; }
+.iva-factura { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+.segmento-iva { display: flex; gap: 6px; }
+.segmento-iva button { min-height: 44px; padding: 0 12px; border: 1px solid var(--borde); border-radius: 10px; background: #fff; font: inherit; font-weight: 600; color: var(--tinta); cursor: pointer; }
+.segmento-iva button:hover { border-color: var(--agua); }
+.total-factura input { font-family: var(--marca); font-size: 1.2rem; font-weight: 700; }
+.total-factura input:read-only { background: var(--verde-claro); border-color: transparent; color: var(--tinta); }
+#rep-margen.negativo { color: var(--rojo); }
+@media (max-width: 560px) {
+  .linea-gasto { grid-template-columns: 1fr 1fr; grid-template-areas: "desc desc" "cant costo" "total quitar"; }
+  .linea-gasto .total-linea { justify-items: start; min-height: 0; }
+  .linea-gasto .quitar { justify-self: end; }
+  .iva-factura { grid-template-columns: 1fr; }
+  .segmento-iva button { flex: 1; }
+  #g-categorias { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.kpi small.tenue { display: block; margin-top: 2px; font-size: .78rem; }

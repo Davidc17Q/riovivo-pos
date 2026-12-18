@@ -440,6 +440,40 @@ await admin('POST', `/api/gastos/${g1.d.id}/anular`);
 await admin('POST', `/api/gastos/${g2.d.id}/anular`);
 ok((await deAdmin(cajaAb)).cuadre.efectivoEsperado === qG.efectivoEsperado, 'anular el gasto lo saca del cuadre');
 
+console.log('— Facturas con detalle y egresos —');
+{
+  const egresos = async () => (await reporte()).egresos;
+  const e0 = await egresos(), r0 = (await admin('GET', '/api/gastos')).d.resumen;
+  const insumo = 'E2E Toallas ' + nu;
+  const fd = await admin('POST', '/api/gastos', {
+    proveedor: 'E2E Textiles', nit: '900.123.456-7', concepto: 'Lencería', categoria: 'Insumos del spa', numero: 'FE-1', fecha: hoy, valor: 1,
+    iva: 19000, lineas: [{ descripcion: insumo, cantidad: 4, costoUnitario: 20000 }, { descripcion: np.nombre.toUpperCase(), cantidad: 2.5, costoUnitario: 8000 }],
+  });
+  ok(fd.s === 201 && fd.d.subtotal === 100000 && fd.d.iva === 19000 && fd.d.valor === 119000, 'el total sale de las líneas + IVA (no del valor enviado)', `(${fd.d?.valor})`);
+  ok(fd.d.nit === '900.123.456-7' && fd.d.lineas.length === 2 && fd.d.lineas[1].cantidad === 2.5, 'guarda NIT y cantidades con decimales');
+  ok(fd.d.lineas[1].productoId === np.id && fd.d.lineas[0].productoId === null, 'una línea con el nombre de un producto queda unida a él');
+  ok((await admin('POST', '/api/gastos', { proveedor: 'x', concepto: 'y', lineas: [{ descripcion: 'a', cantidad: 0, costoUnitario: 1 }] })).s === 400, 'cantidad cero → 400');
+  ok((await admin('POST', '/api/gastos', { proveedor: 'x', concepto: 'y', valor: 1000, iva: 1000 })).s === 400, 'IVA igual al total → 400');
+  const sinL = await admin('POST', '/api/gastos', { proveedor: 'E2E Hielos', concepto: 'Hielo', valor: 11900, iva: 1900, fecha: hoy });
+  ok(sinL.d.subtotal === 10000 && sinL.d.lineas.length === 0, 'sin detalle sigue sirviendo: total con IVA incluido');
+  const e1 = await egresos();
+  ok(e1.total === e0.total + 130900 && e1.facturas === e0.facturas + 2, 'Reportes: egresos del período suman las facturas');
+  ok(e1.porInsumo.find((i) => i.nombre === insumo)?.total === 80000 && e1.porInsumo.find((i) => i.nombre === np.nombre)?.cantidad === 2.5, 'Reportes: en qué se gasta más, por producto o insumo');
+  ok(e1.porProveedor.some((p) => p.proveedor === 'E2E Textiles' && p.total === 119000) && e1.sinDetalle.facturas >= 1, 'Reportes: por proveedor y facturas sin detalle');
+  const r1 = (await admin('GET', '/api/gastos')).d.resumen;
+  ok(r1.total === r0.total + 130900 && r1.facturas === r0.facturas + 2, 'Gastos: total y número de facturas del período');
+  ok((await admin('PUT', `/api/gastos/${fd.d.id}`, { proveedor: 'E2E Textiles', concepto: 'Lencería', valor: 5 })).s === 409, 'una página vieja no pisa el total de una factura con detalle');
+  const ed = await admin('PUT', `/api/gastos/${fd.d.id}`, { proveedor: 'E2E Textiles', concepto: 'Lencería', lineas: [{ descripcion: insumo, cantidad: 1, costoUnitario: 20000 }] });
+  ok(ed.d.valor === 20000 && ed.d.iva === null && ed.d.lineas.length === 1, 'editar el detalle recalcula el total');
+  const x = await admin('GET', `/api/reportes/exportar?tipo=gastos&desde=${hoy}&hasta=${hoy}`);
+  ok(x.ct.startsWith('text/csv') && x.t.includes(insumo) && x.t.includes('900.123.456-7') && x.t.includes('(sin detalle)'), 'exportación a Excel con el detalle de los gastos');
+  const xr = await admin('GET', `/api/reportes/exportar?tipo=resumen&desde=${hoy}&hasta=${hoy}`);
+  ok(xr.t.includes('Ventas menos egresos') && xr.t.includes('En qué se gasta más'), 'el resumen en Excel trae los egresos');
+  await admin('POST', `/api/gastos/${fd.d.id}/anular`);
+  await admin('POST', `/api/gastos/${sinL.d.id}/anular`);
+  ok((await egresos()).total === e0.total, 'las facturas anuladas no cuentan como egreso');
+}
+
 console.log('— Fallas de un turno real —');
 const op = () => ({ 'X-Operacion': crypto.randomUUID() });
 const unidad = { items: [{ productoId: np.id, cantidad: 1 }], metodoPago: 'TRANSFERENCIA' };

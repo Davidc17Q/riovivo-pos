@@ -14,7 +14,7 @@ const FRASE = 'EMPEZAR DESDE CERO';
 // Se conservan Usuario, Producto y Ajuste. Sin CASCADE: si mañana otra tabla depende de estas, falla en vez de borrarla.
 const SE_BORRAN = [
   'Venta', 'VentaItem', 'VentaPago', 'MovimientoInventario', 'SesionCaja', 'Cuenta', 'CuentaItem', 'Abono',
-  'Comanda', 'ComandaItem', 'PedidoMesa', 'PedidoMesaLinea', 'AliasCarta', 'Gasto', 'Cliente', 'Operacion',
+  'Comanda', 'ComandaItem', 'PedidoMesa', 'PedidoMesaLinea', 'AliasCarta', 'Gasto', 'GastoLinea', 'Cliente', 'Operacion',
 ];
 
 async function estado(tx: Prisma.TransactionClient | typeof prisma) {

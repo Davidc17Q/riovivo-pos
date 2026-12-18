@@ -264,16 +264,19 @@ async function cargarReporte() {
   // La exportación usa exactamente el rango que se está viendo.
   $('#exportar-resumen').href = `/api/reportes/exportar?tipo=resumen&${rango}`;
   $('#exportar-detalle').href = `/api/reportes/exportar?tipo=detalle&${rango}`;
+  $('#exportar-gastos').href = `/api/reportes/exportar?tipo=gastos&${rango}`;
   $('#rep-total').textContent = cop(r.total);
   $('#rep-ventas').textContent = r.ventas;
   // Comparación con el mismo número de días justo antes.
   const ticket = r.ventas ? Math.round(r.total / r.ventas) : 0;
   const ticketAnt = r.anterior.ventas ? Math.round(r.anterior.total / r.anterior.ventas) : 0;
-  const delta = (el, ahora, antes) => {
+  // En los egresos subir es malo: `menosEsMejor` invierte el color.
+  const delta = (el, ahora, antes, menosEsMejor = false) => {
     if (!antes) { el.textContent = 'Sin datos del período anterior'; el.className = 'delta'; return; }
-    const pct = Math.round(((ahora - antes) / antes) * 100);
+    const pct = Math.round(((ahora - antes) / Math.abs(antes)) * 100);
     el.textContent = `${pct > 0 ? '+' : ''}${pct} % frente al período anterior`;
-    el.className = `delta ${pct > 0 ? 'sube' : pct < 0 ? 'baja' : ''}`;
+    const bien = menosEsMejor ? pct < 0 : pct > 0;
+    el.className = `delta ${pct === 0 ? '' : bien ? 'sube' : 'baja'}`;
   };
   $('#rep-ticket').textContent = cop(ticket);
   delta($('#rep-total-delta'), r.total, r.anterior.total);
@@ -285,7 +288,8 @@ async function cargarReporte() {
   $('#rep-abonos').textContent = cop(r.abonos?.total ?? 0);
   $('#rep-abonos-n').textContent = r.abonos?.cantidad ? `${r.abonos.cantidad} ${r.abonos.cantidad === 1 ? 'abono' : 'abonos'} · se cobran al cerrar la cuenta` : 'Ninguno en el rango';
   $('#rep-gastos').textContent = cop(r.gastos?.total ?? 0);
-  $('#rep-gastos-n').textContent = r.gastos?.cantidad ? `${r.gastos.cantidad} ${r.gastos.cantidad === 1 ? 'factura' : 'facturas'}` : 'Ninguno en el rango';
+  $('#rep-gastos-n').textContent = r.gastos?.cantidad ? `${r.gastos.cantidad} ${r.gastos.cantidad === 1 ? 'factura' : 'facturas'} · salida de plata` : 'Ninguno en el rango';
+  pintarEgresos(r, delta);
   // Barra por día relativa al mejor día; por método, a su parte del total.
   const mejorDia = Math.max(1, ...r.porDia.map((d) => d.total));
   const medidor = (parte, todo) => `<div class="medidor"><i style="width:${Math.round((parte / todo) * 100)}%"></i></div>`;
@@ -299,6 +303,33 @@ async function cargarReporte() {
   $('#rep-categorias').innerHTML = ranking(r.porCategoria, (c) => esc(c.categoria), (c) => c.cantidad);
   $('#rep-vendedores').innerHTML = ranking(r.porVendedor, (v) => esc(v.nombre), (v) => v.ventas);
 }
+
+/** Egresos: facturas con fecha en el período (pagadas o no), frente a lo vendido. */
+function pintarEgresos(r, delta) {
+  const e = r.egresos;
+  const facturas = (n) => `${n} ${n === 1 ? 'factura' : 'facturas'}`;
+  $('#rep-egresos').textContent = cop(e.total);
+  delta($('#rep-egresos-delta'), e.total, e.anterior.total, true);
+  const margen = r.total - e.total, margenAnt = r.anterior.total - e.anterior.total;
+  $('#rep-margen').textContent = cop(margen);
+  $('#rep-margen').classList.toggle('negativo', margen < 0);
+  delta($('#rep-margen-delta'), margen, r.anterior.total || e.anterior.total ? margenAnt : 0);
+  $('#rep-por-pagar').textContent = cop(e.porPagar);
+  $('#rep-iva').textContent = e.iva ? `IVA de las facturas: ${cop(e.iva)}` : facturas(e.facturas);
+  $('#rep-egresos-nota').textContent = e.facturas
+    ? `${facturas(e.facturas)} con fecha en el período, pagadas o por pagar. ${margen < 0 ? 'Se gastó más de lo que se vendió.' : `Por cada $100 vendidos se gastaron $${Math.round((e.total / Math.max(1, r.total)) * 100)}.`}`
+    : 'No hay facturas de gastos con fecha en este período. Se registran en la pestaña Gastos.';
+  const vacio = (txt) => `<tr><td colspan="3" class="vacio">${txt}</td></tr>`;
+  const filas = (lista, nombre, cantidad) => (lista.length ? ranking(lista, nombre, cantidad) : vacio('No hay facturas en este rango.'));
+  $('#rep-egresos-categorias').innerHTML = filas(e.porCategoria, (c) => esc(c.categoria), (c) => c.facturas);
+  $('#rep-egresos-proveedores').innerHTML = filas(e.porProveedor, (p) => esc(p.proveedor), (p) => p.facturas);
+  $('#rep-egresos-insumos').innerHTML = e.porInsumo.length
+    ? ranking(e.porInsumo, (i) => `${esc(i.nombre)}<br><span class="tenue chico">${facturas(i.facturas)}</span>`, (i) => fmtCantidad(i.cantidad))
+    : vacio(e.facturas ? 'Las facturas de este rango no tienen detalle por producto.' : 'No hay facturas en este rango.');
+  $('#rep-sin-detalle').hidden = !(e.sinDetalle.facturas && e.porInsumo.length);
+  $('#rep-sin-detalle').textContent = `Además, ${facturas(e.sinDetalle.facturas)} sin detalle por ${cop(e.sinDetalle.total)}.`;
+}
+const fmtCantidad = (n) => n.toLocaleString('es-CO', { maximumFractionDigits: 3 });
 
 // ---------- Ventas por persona ----------
 let clientes = [];
@@ -543,6 +574,8 @@ async function cargarGastos() {
   gastos = await api('GET', `/api/gastos?desde=${$('#g-desde').value}&hasta=${$('#g-hasta').value}`);
   contarGastos(gastos);
   const r = gastos.resumen;
+  $('#g-total').textContent = cop(r.total);
+  $('#g-total-n').textContent = r.facturas ? `${r.facturas} ${r.facturas === 1 ? 'factura' : 'facturas'}, pagadas o por pagar` : 'Ninguna en estas fechas';
   $('#g-pendiente').textContent = cop(r.pendiente);
   $('#g-pendiente-n').textContent = gastos.pendientes.length ? `${gastos.pendientes.length} ${gastos.pendientes.length === 1 ? 'factura' : 'facturas'}` : 'Nada pendiente';
   $('#g-vencidos').textContent = r.vencidos;
@@ -559,7 +592,7 @@ async function cargarGastos() {
     : '<p class="vacio">No hay facturas en estas fechas.</p>';
   const hoy = hoyCo();
   const enSiete = sumarDias(hoy, 7);
-  const titulo = (g) => `<b>${esc(g.proveedor)}</b><br><span class="tenue chico">${g.categoria ? `${esc(g.categoria)} · ` : ''}${esc(g.concepto)}${g.nota ? ` · ${esc(g.nota)}` : ''}</span>`;
+  const titulo = (g) => `<b>${esc(g.proveedor)}</b>${g.nit ? ` <span class="tenue chico">NIT ${esc(g.nit)}</span>` : ''}<br><span class="tenue chico">${g.categoria ? `${esc(g.categoria)} · ` : ''}${esc(g.concepto)}${g.lineas?.length ? ` · ${g.lineas.length} ${g.lineas.length === 1 ? 'producto' : 'productos'}` : ''}${g.nota ? ` · ${esc(g.nota)}` : ''}</span>`;
   const foto = (g) => (g.fotoTipo ? `<button type="button" class="btn mini" data-foto="${g.id}">Foto</button>` : '');
   $('#tabla-pendientes').innerHTML = gastos.pendientes.length
     ? gastos.pendientes.map((g) => {
@@ -579,6 +612,11 @@ async function cargarGastos() {
     : '<tr><td colspan="6" class="vacio">No hay gastos pagados en estas fechas.</td></tr>';
   $('#lista-proveedores').innerHTML = [...new Set([...gastos.pendientes, ...gastos.gastos].map((g) => g.proveedor))]
     .map((p) => `<option value="${esc(p)}">`).join('');
+  // Para el detalle: lo ya comprado antes y los productos e insumos del catálogo.
+  if (!productos.length) productos = await api('GET', '/api/productos?todos=1').catch(() => []);
+  const insumos = new Set([...gastos.pendientes, ...gastos.gastos].flatMap((g) => (g.lineas ?? []).map((l) => l.descripcion)));
+  for (const p of productos) if (p.activo) insumos.add(p.nombre);
+  $('#lista-insumos').innerHTML = [...insumos].sort((a, b) => a.localeCompare(b, 'es')).map((n) => `<option value="${esc(n)}">`).join('');
 }
 
 /** Campos del pago: método y, si es efectivo, de qué caja abierta salió. */
@@ -646,6 +684,86 @@ $('#g-proveedor').addEventListener('input', () => {
   pintarCategoriasGasto();
 });
 
+// ---------- Detalle de la factura ----------
+// Cada línea: producto o insumo, cantidad (admite "2,5") y costo unitario. Su suma es el subtotal.
+let lineasGasto = [];
+const leerCantidad = (v) => {
+  let t = String(v).trim();
+  if (t === '') return null;
+  // "2,5" o "1.250,5" (coma decimal); "2.5" también vale, salvo "1.000" (miles).
+  t = t.includes(',') || /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t;
+  return Number(t);
+};
+const totalLinea = (l) => {
+  const c = leerCantidad(l.cantidad);
+  return c > 0 && l.costo !== null ? Math.round(c * l.costo) : 0;
+};
+const subtotalLineas = () => lineasGasto.reduce((s, l) => s + totalLinea(l), 0);
+
+function pintarLineas() {
+  $('#g-lineas').innerHTML = lineasGasto.map((l, i) => `<div class="linea-gasto" data-linea="${i}">
+      <label class="desc">Producto o insumo <input type="text" data-campo="descripcion" maxlength="120" list="lista-insumos" required autocomplete="off" value="${esc(l.descripcion)}"></label>
+      <label class="cant">Cantidad <input type="text" data-campo="cantidad" inputmode="decimal" required autocomplete="off" value="${esc(l.cantidad)}"></label>
+      <label class="costo">Costo unitario <input type="text" data-campo="costo" inputmode="numeric" required autocomplete="off" placeholder="0"></label>
+      <span class="total-linea"><span class="tenue chico">Total</span><b class="num" data-total>${cop(totalLinea(l))}</b></span>
+      <button type="button" class="texto-btn quitar" data-quitar="${i}" aria-label="Quitar ${esc(l.descripcion || 'esta línea')}">Quitar</button>
+    </div>`).join('');
+  for (const el of document.querySelectorAll('#g-lineas [data-campo=costo]')) {
+    campoPesos(el);
+    ponerPesos(el, lineasGasto[Number(el.closest('[data-linea]').dataset.linea)].costo);
+  }
+  $('#g-lineas-ayuda').hidden = lineasGasto.length > 0;
+  $('#g-agregar-linea').textContent = lineasGasto.length ? 'Agregar otro' : 'Agregar producto o insumo';
+  pintarTotalesFactura();
+}
+
+/** Con detalle, el total se calcula (subtotal + IVA); sin él, se escribe. */
+function pintarTotalesFactura() {
+  const conLineas = lineasGasto.length > 0;
+  const subtotal = subtotalLineas();
+  $('#g-subtotal-fila').hidden = !conLineas;
+  $('#g-subtotal').textContent = cop(subtotal);
+  $('#g-valor').readOnly = conLineas;
+  if (conLineas) ponerPesos($('#g-valor'), subtotal + (leerPesos($('#g-iva')) ?? 0));
+  const iva = leerPesos($('#g-iva'));
+  $('#g-total-ayuda').textContent = conLineas ? 'Se calcula con el detalle y el IVA.'
+    : iva ? `El IVA va incluido en el total: base ${cop(Math.max(0, (leerPesos($('#g-valor')) ?? 0) - iva))}.` : '';
+}
+
+$('#g-agregar-linea').onclick = () => {
+  lineasGasto.push({ descripcion: '', cantidad: '1', costo: null });
+  pintarLineas();
+  $('#g-lineas .linea-gasto:last-child [data-campo=descripcion]').focus();
+};
+$('#g-lineas').addEventListener('input', (e) => {
+  const fila = e.target.closest('[data-linea]');
+  if (!fila) return;
+  const l = lineasGasto[Number(fila.dataset.linea)];
+  const campo = e.target.dataset.campo;
+  l[campo] = campo === 'costo' ? leerPesos(e.target) : e.target.value;
+  $('[data-total]', fila).textContent = cop(totalLinea(l));
+  pintarTotalesFactura();
+});
+$('#g-lineas').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-quitar]');
+  if (!b) return;
+  lineasGasto.splice(Number(b.dataset.quitar), 1);
+  pintarLineas();
+});
+campoPesos($('#g-iva'));
+$('#g-iva').addEventListener('input', pintarTotalesFactura);
+$('#g-valor').addEventListener('input', pintarTotalesFactura);
+// IVA a partir de la tasa: sobre el subtotal si hay detalle; si no, incluido en el total escrito.
+$('#g-tasas').onclick = (e) => {
+  const b = e.target.closest('[data-tasa]');
+  if (!b) return;
+  const tasa = Number(b.dataset.tasa) / 100;
+  const total = leerPesos($('#g-valor')) ?? 0;
+  const iva = !tasa ? null : lineasGasto.length ? Math.round(subtotalLineas() * tasa) : Math.round(total - total / (1 + tasa));
+  ponerPesos($('#g-iva'), iva);
+  pintarTotalesFactura();
+};
+
 function abrirGasto(g) {
   categoriaGasto = g?.categoria ?? null;
   categoriaAMano = Boolean(g);
@@ -655,6 +773,9 @@ function abrirGasto(g) {
   $('#form-gasto').reset();
   $('#titulo-gasto').textContent = g ? 'Editar gasto' : 'Registrar gasto';
   $('#g-proveedor').value = g?.proveedor ?? '';
+  $('#g-nit').value = g?.nit ?? '';
+  ponerPesos($('#g-iva'), g?.iva ?? null);
+  lineasGasto = (g?.lineas ?? []).map((l) => ({ descripcion: l.descripcion, cantidad: String(l.cantidad).replace('.', ','), costo: l.costoUnitario }));
   $('#g-concepto').value = g?.concepto ?? '';
   $('#g-valor').value = g ? '' : '';
   if (g) ponerPesos($('#g-valor'), g.valor);
@@ -669,6 +790,7 @@ function abrirGasto(g) {
   $('#g-ya-pagado-lbl').hidden = Boolean(g);
   $('#g-pago').hidden = true;
   $('#g-pago').innerHTML = '';
+  pintarLineas();
   abrir($('#dlg-gasto'));
 }
 $('#nuevo-gasto').onclick = () => abrirGasto(null);
@@ -702,8 +824,16 @@ $('#g-quitar-foto').onclick = () => {
 };
 alEnviar($('#dlg-gasto'), async () => {
   if (!categoriaGasto) throw new Error('Elige la categoría del gasto');
+  const lineas = lineasGasto.map((l, i) => {
+    const cantidad = leerCantidad(l.cantidad);
+    if (!(cantidad > 0)) throw new Error(`Línea ${i + 1}: escribe una cantidad mayor que cero`);
+    return { descripcion: l.descripcion, cantidad, costoUnitario: l.costo ?? 0 };
+  });
   const datos = {
     proveedor: $('#g-proveedor').value,
+    nit: $('#g-nit').value,
+    lineas,
+    iva: leerPesos($('#g-iva')),
     concepto: $('#g-concepto').value,
     categoria: categoriaGasto,
     numero: $('#g-numero').value,

@@ -99,7 +99,13 @@
         <button class="btn primario" id="nuevo-gasto">Registrar gasto</button>
       </div>
       <p class="tenue" style="margin-top:0">Las facturas que se pagan después quedan aquí como pendientes hasta que las marques como pagadas. Si un gasto se paga con efectivo del cajón, elige la caja: así su cierre cuadra.</p>
+      <div class="fila panel periodo-gastos">
+        <label>Desde <input type="date" id="g-desde"></label>
+        <label>Hasta <input type="date" id="g-hasta"></label>
+        <span class="tenue chico">Estas fechas valen para las facturas del período, lo pagado y en qué se va la plata. "Por pagar" muestra siempre todo.</span>
+      </div>
       <div class="kpis">
+        <div class="kpi"><span>Facturas del período</span><b id="g-total"></b><small class="tenue" id="g-total-n"></small></div>
         <div class="kpi"><span>Por pagar</span><b id="g-pendiente"></b><small class="tenue" id="g-pendiente-n"></small></div>
         <div class="kpi"><span>Vencidas</span><b id="g-vencidos"></b></div>
         <div class="kpi"><span>Vencen en 7 días</span><b id="g-proximos"></b></div>
@@ -112,14 +118,8 @@
           <tbody id="tabla-pendientes"></tbody>
         </table>
       </div>
-      <div class="cabecera" style="margin-top:22px">
-        <h3 style="margin:0">En qué se va la plata</h3>
-        <div class="fila">
-          <label class="fijo">Desde <input type="date" id="g-desde"></label>
-          <label class="fijo">Hasta <input type="date" id="g-hasta"></label>
-        </div>
-      </div>
-      <p class="tenue chico" style="margin:0 0 8px">Facturas con fecha en ese período, pagadas o pendientes.</p>
+      <h3 style="margin:22px 0 4px">En qué se va la plata</h3>
+      <p class="tenue chico" style="margin:0 0 8px">Facturas con fecha en el período, pagadas o pendientes.</p>
       <div class="panel gasto-categorias" id="gasto-categorias"></div>
       <h3 style="margin-top:22px">Pagados y anulados</h3>
       <div class="panel tabla-caja">
@@ -188,11 +188,12 @@
 
     <section id="vista-reportes" hidden>
       <div class="cabecera" style="margin-bottom:0">
-        <h2>Reporte de ventas</h2>
+        <h2>Reporte de ventas y egresos</h2>
         <div class="exportar">
           <span class="tenue chico">Exportar a Excel</span>
           <a class="btn mini" id="exportar-resumen" download>Resumen</a>
           <a class="btn mini" id="exportar-detalle" download>Detalle de ventas</a>
+          <a class="btn mini" id="exportar-gastos" download>Detalle de gastos</a>
         </div>
       </div>
       <div class="rangos" id="rangos" role="group" aria-label="Rangos rápidos">
@@ -213,12 +214,47 @@
         <div class="kpi"><span>Descuentos otorgados</span><b id="rep-descuentos"></b></div>
         <div class="kpi"><span>Anuladas (no cuentan)</span><b id="rep-anuladas"></b></div>
         <div class="kpi"><span>Abonos recibidos</span><b id="rep-abonos"></b><small class="tenue" id="rep-abonos-n"></small></div>
-        <div class="kpi"><span>Gastos pagados</span><b id="rep-gastos"></b><small class="tenue" id="rep-gastos-n"></small></div>
       </div>
       <div class="panel tendencia-panel">
         <div class="cabecera" style="margin:0 0 8px"><h3 style="font-size:1rem;margin:0">Ventas por día</h3><span class="tenue chico" id="rep-mejor"></span></div>
         <div class="tendencia" id="rep-tendencia" role="img"></div>
       </div>
+      <section class="egresos" aria-labelledby="titulo-egresos">
+        <h3 id="titulo-egresos" style="margin:22px 0 2px">Egresos</h3>
+        <p class="tenue chico" style="margin:0" id="rep-egresos-nota"></p>
+        <div class="kpis">
+          <div class="kpi"><span>Egresos del período</span><b id="rep-egresos"></b><small class="delta" id="rep-egresos-delta"></small></div>
+          <div class="kpi"><span>Ventas menos egresos</span><b id="rep-margen"></b><small class="delta" id="rep-margen-delta"></small></div>
+          <div class="kpi"><span>Por pagar de estas facturas</span><b id="rep-por-pagar"></b><small class="tenue" id="rep-iva"></small></div>
+          <div class="kpi"><span>Gastos pagados en el período</span><b id="rep-gastos"></b><small class="tenue" id="rep-gastos-n"></small></div>
+        </div>
+        <div class="reporte-columnas">
+          <div class="apilado-reporte">
+            <div class="panel tabla-caja">
+              <h3 style="font-size:1rem;margin-bottom:8px">Egresos por categoría</h3>
+              <table>
+                <thead><tr><th>Categoría</th><th class="num">Facturas</th><th class="num">Total</th></tr></thead>
+                <tbody id="rep-egresos-categorias"></tbody>
+              </table>
+            </div>
+            <div class="panel tabla-caja">
+              <h3 style="font-size:1rem;margin-bottom:8px">Egresos por proveedor</h3>
+              <table>
+                <thead><tr><th>Proveedor</th><th class="num">Facturas</th><th class="num">Total</th></tr></thead>
+                <tbody id="rep-egresos-proveedores"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="panel tabla-caja">
+            <h3 style="font-size:1rem;margin-bottom:8px">En qué se gasta más <span class="tenue chico">· por producto o insumo, antes de IVA</span></h3>
+            <table>
+              <thead><tr><th>Producto o insumo</th><th class="num">Cantidad</th><th class="num">Total</th></tr></thead>
+              <tbody id="rep-egresos-insumos"></tbody>
+            </table>
+            <p class="tenue chico" style="margin:8px 0 0" id="rep-sin-detalle" hidden></p>
+          </div>
+        </div>
+      </section>
       <div class="panel tabla-caja" id="panel-clientes">
         <div class="cabecera" style="margin:0 0 4px">
           <h3 style="font-size:1rem;margin:0">Quién compra más</h3>
@@ -411,7 +447,10 @@
   <dialog id="dlg-gasto">
     <form id="form-gasto" class="apilado">
       <h2 id="titulo-gasto">Registrar gasto</h2>
-      <label>Proveedor <input type="text" id="g-proveedor" maxlength="80" list="lista-proveedores" required autocomplete="off" placeholder="Ej. Hielos El Nevado"></label>
+      <div class="fila">
+        <label class="ancho">Proveedor <input type="text" id="g-proveedor" maxlength="80" list="lista-proveedores" required autocomplete="off" placeholder="Ej. Hielos El Nevado"></label>
+        <label>NIT o cédula (opcional) <input type="text" id="g-nit" maxlength="20" autocomplete="off" placeholder="900.123.456-7"></label>
+      </div>
       <datalist id="lista-proveedores"></datalist>
       <label>Concepto <input type="text" id="g-concepto" maxlength="120" required autocomplete="off" placeholder="Ej. hielo para el fin de semana"></label>
       <fieldset class="campo-categoria">
@@ -419,17 +458,36 @@
         <div class="billetes" id="g-categorias"></div>
       </fieldset>
       <div class="fila">
-        <label>Valor <input type="text" id="g-valor" inputmode="numeric" required placeholder="0" autocomplete="off"></label>
         <label>N.º de factura (opcional) <input type="text" id="g-numero" maxlength="40" autocomplete="off"></label>
-      </div>
-      <div class="fila">
         <label>Fecha de la factura <input type="date" id="g-fecha" required></label>
-        <label>Pagar antes de (opcional) <input type="date" id="g-vence"></label>
       </div>
-      <div class="billetes" id="g-plazos" aria-label="Plazos rápidos">
-        <button type="button" data-plazo="15">A 15 días</button>
-        <button type="button" data-plazo="30">A 30 días</button>
-        <button type="button" data-plazo="0">Sin fecha</button>
+      <div class="vence-gasto">
+        <label>Pagar antes de (opcional) <input type="date" id="g-vence"></label>
+        <div class="billetes" id="g-plazos" aria-label="Plazos rápidos">
+          <button type="button" data-plazo="15">A 15 días</button>
+          <button type="button" data-plazo="30">A 30 días</button>
+          <button type="button" data-plazo="0">Sin fecha</button>
+        </div>
+      </div>
+      <fieldset class="detalle-factura">
+        <legend>Detalle producto por producto <span class="tenue">(opcional)</span></legend>
+        <p class="tenue chico" style="margin:0" id="g-lineas-ayuda">Anota lo que trae la factura para saber en qué se gasta más. Si no, basta con el total.</p>
+        <div id="g-lineas"></div>
+        <datalist id="lista-insumos"></datalist>
+        <button type="button" class="btn mini" id="g-agregar-linea">Agregar producto o insumo</button>
+      </fieldset>
+      <div class="totales-factura">
+        <div id="g-subtotal-fila" hidden><span>Subtotal (antes de IVA)</span><b class="num" id="g-subtotal"></b></div>
+        <div class="iva-factura">
+          <label>IVA (opcional) <input type="text" id="g-iva" inputmode="numeric" placeholder="0" autocomplete="off"></label>
+          <div class="segmento-iva" id="g-tasas" aria-label="Calcular el IVA">
+            <button type="button" data-tasa="19">19 %</button>
+            <button type="button" data-tasa="5">5 %</button>
+            <button type="button" data-tasa="0">Sin IVA</button>
+          </div>
+        </div>
+        <label class="total-factura">Total de la factura <input type="text" id="g-valor" inputmode="numeric" required placeholder="0" autocomplete="off"></label>
+        <p class="tenue chico" style="margin:0" id="g-total-ayuda"></p>
       </div>
       <label>Nota (opcional) <input type="text" id="g-nota" maxlength="200" autocomplete="off"></label>
       <div class="foto-gasto">

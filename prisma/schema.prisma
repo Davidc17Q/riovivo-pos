@@ -146,6 +146,7 @@ model Producto {
   movimientos   MovimientoInventario[]
   enCuentas     CuentaItem[]
   abonos        Abono[]
+  enGastos      GastoLinea[]
 }
 
 model Venta {
@@ -300,7 +301,13 @@ model Gasto {
   // Una de CATEGORIAS (src/routes/gastos.ts); null = sin categoría.
   categoria   String?
   numero      String?
+  // NIT o cédula del proveedor, como sale en la factura.
+  nit         String?
+  // Total de la factura (subtotal + IVA). Con líneas, sale de ellas.
   valor       Int
+  // Base antes de IVA e IVA de la factura; nulos en las registradas solo con el total.
+  subtotal    Int?
+  iva         Int?
   // Fechas de negocio como AAAA-MM-DD (sin hora).
   fecha       String
   vence       String?
@@ -314,9 +321,29 @@ model Gasto {
   caja        SesionCaja? @relation(fields: [cajaId], references: [id])
   foto        Bytes?
   fotoTipo    String?
+  lineas      GastoLinea[]
 
   @@index([estado, vence])
   @@index([cajaId])
+}
+
+// Detalle de una factura de gasto, producto por producto (opcional). La suma de las líneas
+// es el subtotal de la factura, antes de IVA.
+model GastoLinea {
+  id            Int       @id @default(autoincrement())
+  gastoId       Int
+  gasto         Gasto     @relation(fields: [gastoId], references: [id], onDelete: Cascade)
+  // Producto o insumo tal como se escribió; si coincide con uno del catálogo, queda unido.
+  descripcion   String
+  productoId    Int?
+  producto      Producto? @relation(fields: [productoId], references: [id], onDelete: SetNull)
+  // Puede llevar decimales (2,5 kg); el dinero va siempre en pesos enteros.
+  cantidad      Float
+  costoUnitario Int
+  total         Int
+
+  @@index([gastoId])
+  @@index([productoId])
 }
 
 // El precio no se guarda: se cobra al precio vigente al momento de cobrar.

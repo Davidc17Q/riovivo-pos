@@ -8,6 +8,7 @@ import { soloAdmin } from '../auth';
 import { conDetalle } from './ventas';
 import { cancelarComandas } from './comandas';
 import { csv } from '../csv';
+import { calcularEgresos } from './gastos';
 import {
   ErrorHttp, ZONA, booleano, entero, idDeUrl, objeto, opcion, rangoReporte, texto, type Rango,
 } from '../util';
@@ -206,6 +207,7 @@ export async function rutasAdmin(app: FastifyInstance) {
     ]);
     return {
       ...(await calcularReporte(rango)),
+      egresos: await calcularEgresos(rango.desde, rango.hasta),
       anterior: { total: previo._sum.total ?? 0, ventas: previo._count },
       abonos: {
         total: abonos.reduce((s, a) => s + (a._sum.monto ?? 0), 0),
@@ -220,9 +222,10 @@ export async function rutasAdmin(app: FastifyInstance) {
   // producto vendido, incluidas las anuladas, para que el contador pueda filtrar y cruzar.
   app.get('/api/reportes/exportar', async (req, reply) => {
     const q = req.query as { tipo?: string };
-    const tipo = opcion(q.tipo, 'Tipo', ['resumen', 'detalle'] as const);
+    const tipo = opcion(q.tipo, 'Tipo', ['resumen', 'detalle', 'gastos'] as const);
     const rango = rangoReporte(req.query);
-    const contenido = tipo === 'resumen' ? csvResumen(await calcularReporte(rango)) : await csvDetalle(rango);
+    const contenido = tipo === 'resumen' ? csvResumen(await calcularReporte(rango), await calcularEgresos(rango.desde, rango.hasta))
+      : tipo === 'gastos' ? await csvGastos(rango) : await csvDetalle(rango);
     return reply
       .header('Content-Type', 'text/csv; charset=utf-8')
       .header('Content-Disposition', `attachment; filename="riovivo-${tipo}-${rango.desde}_a_${rango.hasta}.csv"`)
@@ -296,7 +299,7 @@ const pesos = (n: number) => '$' + n.toLocaleString('es-CO');
 const fmtDia = new Intl.DateTimeFormat('en-CA', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit' });
 const fmtHora = new Intl.DateTimeFormat('en-GB', { timeZone: ZONA, hour: '2-digit', minute: '2-digit', hour12: false });
 
-function csvResumen(r: Awaited<ReturnType<typeof calcularReporte>>): string {
+function csvResumen(r: Awaited<ReturnType<typeof calcularReporte>>, e: Awaited<ReturnType<typeof calcularEgresos>>): string {
   return csv([
     ['Reporte de ventas · Río Vivo Spa'],
     ['Desde', r.desde, 'Hasta', r.hasta],
@@ -322,6 +325,50 @@ function csvResumen(r: Awaited<ReturnType<typeof calcularReporte>>): string {
     [],
     ['Por vendedor', 'Ventas', 'Total'],
     ...r.porVendedor.map((v) => [v.nombre, v.ventas, v.total]),
+    [],
+    ['Egresos (facturas con fecha en el período, pagadas o por pagar)'],
+    ['Total de egresos', e.total],
+    ['Facturas', e.facturas],
+    ['IVA de las facturas', e.iva],
+    ['Por pagar', e.porPagar],
+    ['Ventas menos egresos', r.total - e.total],
+    [],
+    ['Egresos por categoría', 'Facturas', 'Total'],
+    ...e.porCategoria.map((c) => [c.categoria, c.facturas, c.total]),
+    [],
+    ['Egresos por proveedor', 'Facturas', 'Total'],
+    ...e.porProveedor.map((p) => [p.proveedor, p.facturas, p.total]),
+    [],
+    ['En qué se gasta más (antes de IVA)', 'Cantidad', 'Facturas', 'Total'],
+    ...e.porInsumo.map((i) => [i.nombre, i.cantidad, i.facturas, i.total]),
+    ...(e.sinDetalle.facturas ? [['Facturas sin detalle por producto', '', e.sinDetalle.facturas, e.sinDetalle.total]] : []),
+  ]);
+}
+
+const ESTADOS_GASTO: Record<string, string> = { PENDIENTE: 'Por pagar', PAGADO: 'Pagada', ANULADO: 'Anulada' };
+
+/** Una fila por línea de factura (o una por factura sin detalle), incluidas las anuladas. */
+async function csvGastos({ desde, hasta }: Rango): Promise<string> {
+  const gastos = await prisma.gasto.findMany({
+    where: { fecha: { gte: desde, lte: hasta } },
+    orderBy: [{ fecha: 'asc' }, { id: 'asc' }],
+    select: {
+      id: true, fecha: true, proveedor: true, nit: true, numero: true, concepto: true, categoria: true, subtotal: true, iva: true, valor: true,
+      estado: true, vence: true, metodoPago: true, pagadoEn: true,
+      lineas: { orderBy: { id: 'asc' }, select: { descripcion: true, cantidad: true, costoUnitario: true, total: true } },
+    },
+  });
+  const filas = gastos.flatMap((g) => {
+    const comun = [g.id, g.fecha, g.proveedor, g.nit, g.numero, g.categoria, g.concepto, ESTADOS_GASTO[g.estado]];
+    const pie = [g.subtotal, g.iva, g.valor, g.vence, g.metodoPago ? METODOS[g.metodoPago] : null, g.pagadoEn ? fmtDia.format(g.pagadoEn) : null];
+    return g.lineas.length
+      ? g.lineas.map((l) => [...comun, l.descripcion, String(l.cantidad).replace('.', ','), l.costoUnitario, l.total, ...pie])
+      : [[...comun, '(sin detalle)', null, null, null, ...pie]];
+  });
+  return csv([
+    ['N.º registro', 'Fecha de la factura', 'Proveedor', 'NIT', 'N.º de factura', 'Categoría', 'Concepto', 'Estado', 'Producto o insumo',
+      'Cantidad', 'Costo unitario', 'Total línea', 'Subtotal de la factura', 'IVA', 'Total de la factura', 'Pagar antes de', 'Pagada con', 'Pagada el'],
+    ...filas,
   ]);
 }
 
