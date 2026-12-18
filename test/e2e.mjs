@@ -360,6 +360,22 @@ const p2 = await anon('POST', '/api/publico/pedidos', { cliente: nombreP, items:
 const ac2 = await caja('POST', `/api/pedidos-mesa/${p2.d.id}/aceptar`, { lineas: lineasDe(await pedidoDe(p2.d.id)), domicilios: [], cuentaId: ac1.d.cuentaId });
 ok(ac2.s === 200 && ac2.d.cuentaId === ac1.d.cuentaId, 'un segundo pedido se carga a la cuenta abierta elegida');
 
+console.log('— Reservas —');
+{
+  const manana = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date(Date.now() + 86400000));
+  ok((await caja('POST', '/api/cuentas', { nombre: 'Reserva vieja ' + nu, reserva: { dia: '2020-01-01' } })).s === 400, 'reserva con un día que ya pasó → 400');
+  const r = await caja('POST', '/api/cuentas', { nombre: 'Reserva ' + nu, reserva: { dia: manana, nota: '10 a. m., 2 personas' }, items: [{ productoId: masaje.id, cantidad: 1 }] });
+  ok(r.s === 201 && r.d.reservaDia.startsWith(manana) && r.d.reservaNota === '10 a. m., 2 personas' && !r.d.llegadaEn, 'se crea la reserva con día, nota y el plan');
+  ok((await caja('PUT', `/api/cuentas/${r.d.id}/reserva`, { dia: manana, nota: '11 a. m.' })).d.reservaNota === '11 a. m.', 'se cambian los detalles de la reserva');
+  const normal = (await caja('POST', '/api/cuentas', { nombre: 'No reserva ' + nu })).d;
+  ok((await caja('POST', `/api/cuentas/${normal.id}/llegada`)).s === 409, 'marcar llegada a una cuenta que no es reserva → 409');
+  await caja('POST', `/api/cuentas/${normal.id}/cancelar`);
+  const lleg = await caja('POST', `/api/cuentas/${r.d.id}/llegada`);
+  ok(lleg.s === 200 && lleg.d.llegadaEn, 'al llegar, la reserva pasa a cuenta abierta');
+  ok((await caja('POST', `/api/cuentas/${r.d.id}/llegada`)).s === 409 && (await caja('PUT', `/api/cuentas/${r.d.id}/reserva`, { dia: manana })).s === 409, 'ya llegó: no se vuelve a marcar ni a mover');
+  await admin('POST', `/api/cuentas/${r.d.id}/cancelar`);
+}
+
 console.log('— Abonos —');
 const cAb = ac1.d.cuentaId;
 const tot = (await caja('GET', `/api/cuentas/${cAb}`)).d.total;

@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../db';
 import { unaVez } from '../operacion';
-import { ErrorHttp, entero, idDeUrl, objeto, opcion, texto } from '../util';
+import { ErrorHttp, entero, fecha, hoy, idDeUrl, objeto, opcion, texto } from '../util';
 import { leerAjustes } from './ajustes';
 import { clienteDe, leerCelular } from './clientes';
 import { PRECIO_MAXIMO, conDetalle, crearVenta, exigirTope, leerItems, leerPago, leerPrecios } from './ventas';
@@ -88,10 +88,27 @@ export async function cuentaAbiertaONueva(tx: Tx, nombre: string, usuarioId: num
 
 const nombreDe = (v: unknown) => texto(typeof v === 'string' ? v.trim() : v, 'Nombre de la cuenta', 1, 60);
 
+/** Día y nota de una reserva (hora, personas…). El día no puede haber pasado. */
+function leerReserva(v: unknown) {
+  const r = objeto(v);
+  const dia = fecha(r.dia, 'Día de la reserva');
+  if (dia < hoy()) throw new ErrorHttp(400, 'El día de la reserva ya pasó');
+  const nota = typeof r.nota === 'string' && r.nota.trim() ? texto(r.nota.trim(), 'Nota de la reserva', 1, 160) : null;
+  return { reservaDia: new Date(`${dia}T00:00:00Z`), reservaNota: nota };
+}
+
+/** Bloquea la cuenta y exige que sea una reserva que todavía espera a la persona. */
+async function reservaEnEspera(tx: Tx, id: number) {
+  const c = await cuentaAbierta(tx, id);
+  if (!c.reservaDia) throw new ErrorHttp(409, 'Esta cuenta no es una reserva');
+  if (c.llegadaEn) throw new ErrorHttp(409, 'La persona ya llegó: la reserva ya es una cuenta abierta');
+  return c;
+}
+
 export async function rutasCuentas(app: FastifyInstance) {
-  // Cuentas abiertas: las ve todo el equipo (cualquiera puede cargar o cobrar).
+  // Cuentas abiertas y reservas: las ve todo el equipo (cualquiera puede cargar o cobrar).
   app.get('/api/cuentas', async () => {
-    const cuentas = await prisma.cuenta.findMany({ where: { estado: 'ABIERTA' }, orderBy: { abiertaEn: 'asc' }, include: conItems });
+    const cuentas = await prisma.cuenta.findMany({ where: { estado: 'ABIERTA' }, orderBy: [{ reservaDia: { sort: 'asc', nulls: 'first' } }, { abiertaEn: 'asc' }], include: conItems });
     return cuentas.map(conTotal);
   });
 
@@ -107,17 +124,39 @@ export async function rutasCuentas(app: FastifyInstance) {
     const nombre = nombreDe(b.nombre);
     const celular = leerCelular(b.celular);
     const cantidades = b.items === undefined ? null : leerItems(b.items);
+    const reserva = b.reserva === undefined || b.reserva === null ? {} : leerReserva(b.reserva);
     const usuarioId = req.usuario!.id;
     const cuenta = await prisma.$transaction((tx) => unaVez(tx, req, async () => {
       // Un bloqueo por nombre evita abrir dos cuentas "Cabaña 3" a la vez.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(lower(${nombre})))`;
       const repetida = await tx.cuenta.findFirst({ where: { estado: 'ABIERTA', nombre: { equals: nombre, mode: 'insensitive' } } });
       if (repetida) throw new ErrorHttp(409, `Ya hay una cuenta abierta llamada "${repetida.nombre}"`);
-      const c = await tx.cuenta.create({ data: { nombre, abiertaPorId: usuarioId, clienteId: await clienteDe(tx, celular, nombre) } });
+      const c = await tx.cuenta.create({ data: { nombre, abiertaPorId: usuarioId, clienteId: await clienteDe(tx, celular, nombre), ...reserva } });
       if (cantidades) await cargar(tx, c, usuarioId, cantidades, leerPrecios(b.items), req.usuario!.rol);
       return tx.cuenta.findUniqueOrThrow({ where: { id: c.id }, include: conItems });
     }, (id) => tx.cuenta.findUniqueOrThrow({ where: { id }, include: conItems })));
     return reply.code(201).send(conTotal(cuenta));
+  });
+
+  // Cambiar el día o la nota de una reserva que todavía no llega.
+  app.put('/api/cuentas/:id/reserva', async (req) => {
+    const id = idDeUrl(req.params);
+    const datos = leerReserva(req.body);
+    const cuenta = await prisma.$transaction(async (tx) => {
+      await reservaEnEspera(tx, id);
+      return tx.cuenta.update({ where: { id }, data: datos, include: conItems });
+    });
+    return conTotal(cuenta);
+  });
+
+  // Llegó la persona: la reserva pasa a ser una cuenta abierta normal.
+  app.post('/api/cuentas/:id/llegada', async (req) => {
+    const id = idDeUrl(req.params);
+    const cuenta = await prisma.$transaction(async (tx) => {
+      await reservaEnEspera(tx, id);
+      return tx.cuenta.update({ where: { id }, data: { llegadaEn: new Date() }, include: conItems });
+    });
+    return conTotal(cuenta);
   });
 
   // Anotar, corregir o quitar el celular de la persona.

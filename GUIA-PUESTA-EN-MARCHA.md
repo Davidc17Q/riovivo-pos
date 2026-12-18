@@ -79,6 +79,9 @@ Al terminar: Ajustes → **"Empezar desde cero"** otra vez para borrar el ensayo
 | Sin internet un buen rato | Anotar en papel hora, productos, total y método de pago. Pasarlo al POS cuando vuelva |
 | "El total cambió" | Alguien cargó algo a esa cuenta o cambió un precio. Revisar y cobrar de nuevo |
 | El cliente pregunta cómo va su cuenta | Abre la cuenta y toca **Ver precuenta**: se imprime o se envía por WhatsApp sin cobrar |
+| Reservan y abonan por WhatsApp antes de venir | Cuentas → **Nueva reserva** (nombre, día, detalles) → agrega el plan → **+ Registrar abono**. **Ver precuenta** → WhatsApp le envía la confirmación. Cuando llegue: abre la reserva y toca **Ya llegó** |
+| Reservó, abonó y no vino (el abono no se devuelve) | Un administrador cambia el precio del plan al valor del abono y toca **Cerrar cuenta (pagada con abonos)**: queda como venta |
+| Reservó y pide devolución | Un administrador anula el abono (tras devolver el dinero) y cancela la reserva |
 | Abonan a un plan o consumo | **+ Registrar abono** y elige en "Para qué es" el consumo; queda marcado debajo de esa línea con lo que falta |
 | Hay que cobrar otro precio | En la venta o cuenta, toca el precio del producto (lápiz) y escribe el nuevo. Solo cambia ahí. Recepción puede bajarlo hasta el tope de descuento de Ajustes; más, un administrador |
 | Se cobró algo equivocado | Solo un administrador: Ventas del día → ticket → Anular, y registrar la correcta |

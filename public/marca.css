@@ -617,3 +617,16 @@ a.btn, a.texto-btn { display: inline-flex; align-items: center; justify-content:
 .abonado-linea { grid-column: 1 / -1; justify-self: start; padding: 3px 9px; border-radius: 8px; background: #fdf0d8; color: #7a4f17; font-size: .82rem; font-weight: 600; }
 .destino-abono { color: var(--tinta); font-weight: 600; }
 .ticket .totales > div > span:last-child { white-space: nowrap; }
+
+/* ---------- Reservas ---------- */
+.modo-cuenta small { grid-column: 1; font-size: .85rem; opacity: .92; overflow-wrap: anywhere; }
+.modo-cuenta .acciones-cuenta { grid-column: 2; grid-row: 1 / span 3; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.modo-cuenta .acciones-cuenta .texto-btn { min-height: 40px; }
+.modo-cuenta .texto-btn.llego { background: #fff; color: var(--verde); border-color: #fff; font-weight: 700; }
+.modo-cuenta .texto-btn.llego:hover { background: var(--verde-claro); color: var(--verde); }
+.cuando-reserva { font-weight: 600; color: var(--tinta); font-size: .9rem; }
+.cuando-reserva.pasada { color: #8a5a1c; }
+#lista-reservas { margin-bottom: 4px; }
+@media (max-width: 560px) {
+  .modo-cuenta .acciones-cuenta { grid-column: 1 / -1; grid-row: auto; justify-content: flex-start; margin-top: 8px; }
+}

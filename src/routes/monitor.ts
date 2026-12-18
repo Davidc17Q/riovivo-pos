@@ -71,7 +71,7 @@ export async function rutasMonitor(app: FastifyInstance) {
         where: { estado: 'CERRADA', cerradaEn: { gte: semana } }, orderBy: { cerradaEn: 'desc' }, take: 10,
         select: { id: true, cerradaEn: true, diferencia: true, efectivoContado: true, nota: true, usuario: { select: { nombre: true } } },
       }),
-      prisma.cuenta.findMany({ where: { estado: 'ABIERTA' }, orderBy: { abiertaEn: 'asc' }, select: { id: true, nombre: true, abiertaEn: true } }),
+      prisma.cuenta.findMany({ where: { estado: 'ABIERTA' }, orderBy: { abiertaEn: 'asc' }, select: { id: true, nombre: true, abiertaEn: true, reservaDia: true, llegadaEn: true } }),
       prisma.pedidoMesa.findMany({ where: { estado: 'PENDIENTE' }, orderBy: { id: 'asc' }, select: { id: true, creadoEn: true, cliente: true, mesa: true } }),
       prisma.$queryRaw<{ dia: string; n: bigint; total: bigint }[]>`
         SELECT to_char("creadaEn" AT TIME ZONE ${ZONA}, 'YYYY-MM-DD') AS dia, COUNT(*) AS n, SUM(total) AS total
@@ -133,7 +133,7 @@ export async function rutasMonitor(app: FastifyInstance) {
       leve('Falta la copia de seguridad', ultimaCopia ? 'La última descarga tiene más de 24 horas.' : 'Todavía no se ha descargado ninguna.', { texto: 'Descargarla', href: '/admin' });
     }
     if ((n24.ingreso_fallido ?? 0) >= 10) leve(`${n24.ingreso_fallido} intentos de ingreso fallidos`, 'En 24 horas. Puede ser alguien adivinando contraseñas o un olvido.', bitacora);
-    const largas = cuentas.filter((c) => ahora.getTime() - c.abiertaEn.getTime() > 2 * UN_DIA_MS);
+    const largas = cuentas.filter((c) => !(c.reservaDia && !c.llegadaEn) && ahora.getTime() - c.abiertaEn.getTime() > 2 * UN_DIA_MS);
     if (largas.length) leve(cuantos(largas.length, 'cuenta abierta hace más de 2 días', 'cuentas abiertas hace más de 2 días'), largas.slice(0, 4).map((c) => c.nombre).join(', '), { texto: 'Ver cuentas', href: '/ventas' });
     const sinClave = usuarios.filter((u) => u.claveHash === '!');
     if (sinClave.length) leve(`${sinClave.map((u) => u.nombre).join(', ')} sin contraseña`, 'No puede entrar hasta que se le asigne una.', { texto: 'Asignarla', href: '/admin' });

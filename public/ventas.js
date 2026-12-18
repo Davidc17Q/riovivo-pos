@@ -13,6 +13,14 @@ let caja = null; // caja abierta de este usuario (null = no puede vender)
 let ventaEnTicket = null;
 
 const porId = (id) => productos.find((p) => p.id === id);
+/** Reserva que todavía espera a la persona (aún no llega). */
+const enEspera = (c) => Boolean(c?.reservaDia && !c.llegadaEn);
+const diaReserva = (c) => c.reservaDia.slice(0, 10);
+function cuandoViene(c) {
+  const dia = diaReserva(c), h = hoyIso();
+  const manana = new Intl.DateTimeFormat('en-CA', { timeZone: ZONA }).format(new Date(Date.now() + 86400000));
+  return dia === h ? 'Viene hoy' : dia === manana ? 'Viene mañana' : dia < h ? `Era para el ${diaLargo(dia)}` : `Viene el ${diaLargo(dia)}`;
+}
 const precioDe = (id) => precios.get(id) ?? porId(id).precio;
 
 // Campos de dinero con separador de miles: se registran antes que sus demás manejadores.
@@ -297,6 +305,11 @@ function pintarCarrito() {
   $('#tope-descuento').textContent = yo?.rol === 'ADMIN' ? '' : `Puedes dar hasta ${max} % sin administrador.`;
   $('#tope-descuento').hidden = yo?.rol === 'ADMIN';
   $('#modo-cuenta').hidden = !cuentaActiva;
+  const reserva = enEspera(cuentaActiva);
+  $('#tipo-cuenta').textContent = reserva ? 'Reserva' : 'Cuenta abierta';
+  $('#detalle-reserva').hidden = !reserva;
+  if (reserva) $('#detalle-reserva').textContent = [cuandoViene(cuentaActiva), cuentaActiva.reservaNota].filter(Boolean).join(' · ');
+  $('#llego').hidden = $('#cambiar-reserva').hidden = !reserva;
   $('#nombre-cuenta').textContent = cuentaActiva?.nombre ?? '';
   $('#titulo-venta').textContent = cuentaActiva ? 'Consumos' : 'Venta en curso';
   $('#referencia').parentElement.hidden = Boolean(cuentaActiva);
@@ -647,10 +660,22 @@ function salirDeCuenta() {
 
 async function cargarCuentas() {
   cuentas = await api('GET', '/api/cuentas');
-  $('#n-cuentas').hidden = cuentas.length === 0;
-  $('#n-cuentas').textContent = cuentas.length;
-  $('#lista-cuentas').innerHTML = cuentas.length
-    ? cuentas.map((c) => `<button type="button" class="cuenta" data-cuenta="${c.id}">
+  const abiertas = cuentas.filter((c) => !enEspera(c)), reservas = cuentas.filter(enEspera);
+  // El contador avisa lo que hay que atender hoy: cuentas abiertas y reservas de hoy (o atrasadas).
+  const atender = abiertas.length + reservas.filter((c) => diaReserva(c) <= hoyIso()).length;
+  $('#n-cuentas').hidden = atender === 0;
+  $('#n-cuentas').textContent = atender;
+  $('#lista-reservas').innerHTML = reservas.length
+    ? reservas.map((c) => `<button type="button" class="cuenta" data-cuenta="${c.id}">
+        <span class="nombre">${esc(c.nombre)}</span>
+        <span class="cuando-reserva ${diaReserva(c) < hoyIso() ? 'pasada' : ''}">${esc(cuandoViene(c))}</span>
+        ${c.reservaNota ? `<span class="tenue chico">${esc(c.reservaNota)}</span>` : ''}
+        <b class="valor">${cop(c.abonado ? Math.max(0, c.saldo) : c.total)}</b>
+        ${c.abonado ? `<span class="abono-tarjeta">Abonó ${cop(c.abonado)} de ${cop(c.total)}${c.saldo <= 0 ? ' · pagada' : ' · falta lo de arriba'}</span>` : '<span class="tenue chico">Sin abono todavía</span>'}
+      </button>`).join('')
+    : '<p class="vacio">No hay reservas en espera. Cuando alguien abone por WhatsApp antes de venir, créala con "Nueva reserva".</p>';
+  $('#lista-cuentas').innerHTML = abiertas.length
+    ? abiertas.map((c) => `<button type="button" class="cuenta" data-cuenta="${c.id}">
         <span class="nombre">${esc(c.nombre)}</span>
         <b class="valor">${cop(c.abonado ? Math.max(0, c.saldo) : c.total)}</b>
         ${c.abonado ? `<span class="abono-tarjeta">Abonó ${cop(c.abonado)} de ${cop(c.total)}${c.saldo < 0 ? ` · a favor ${cop(-c.saldo)}` : c.saldo === 0 ? ' · pagada' : ' · falta lo de arriba'}</span>` : ''}
@@ -682,17 +707,28 @@ async function dialogoCuenta(modo) {
   cuentaElegida = null;
   await cargarCuentas().catch(() => {});
   const cargar = modo === 'cargar';
-  $('#titulo-dlg-cuenta').textContent = cargar ? `Cargar ${cop(calcular().subtotal)} a una cuenta` : 'Nueva cuenta';
+  const reserva = modo === 'reserva' || modo === 'editar-reserva';
+  $('#campos-reserva').hidden = !reserva;
+  $('#lbl-nombre-cuenta').parentElement.hidden = modo === 'editar-reserva';
+  const manana = new Intl.DateTimeFormat('en-CA', { timeZone: ZONA }).format(new Date(Date.now() + 86400000));
+  $('#dia-reserva').min = hoyIso();
+  $('#dia-reserva').value = modo === 'editar-reserva' ? diaReserva(cuentaActiva) : manana;
+  $('#nota-reserva').value = modo === 'editar-reserva' ? cuentaActiva.reservaNota ?? '' : '';
   $('#elegir-cuenta').hidden = !cargar || cuentas.length === 0;
   $('#lbl-nombre-cuenta').textContent = cargar && cuentas.length ? 'O abre una cuenta nueva' : 'Nombre de la cuenta';
-  $('#ok-cuenta').textContent = cargar ? 'Cargar' : 'Abrir cuenta';
+  $('#ok-cuenta').textContent = cargar ? 'Cargar' : modo === 'reserva' ? 'Crear reserva' : modo === 'editar-reserva' ? 'Guardar' : 'Abrir cuenta';
+  $('#titulo-dlg-cuenta').textContent = cargar ? `Cargar ${cop(calcular().subtotal)} a una cuenta`
+    : modo === 'reserva' ? 'Nueva reserva' : modo === 'editar-reserva' ? `Reserva de ${cuentaActiva.nombre}` : 'Nueva cuenta';
+  if (reserva) $('#lbl-nombre-cuenta').textContent = 'Nombre de quien reserva';
+  $('#lbl-celular-cuenta').hidden ||= modo === 'editar-reserva';
   // Lo que ya se anotó en la venta en curso no se vuelve a escribir.
   $('#nombre-nueva-cuenta').value = cargar ? $('#referencia').value.trim() : '';
   $('#celular-nueva-cuenta').value = cargar ? $('#celular').value.trim() : '';
   $('#error-cuenta').hidden = true;
   pintarElegirCuenta();
   $('#dlg-cuenta').showModal();
-  if (!cargar || !cuentas.length) $('#nombre-nueva-cuenta').focus();
+  if (modo === 'editar-reserva') $('#dia-reserva').focus();
+  else if (!cargar || !cuentas.length) $('#nombre-nueva-cuenta').focus();
 }
 
 /** Deja la venta en curso en blanco, lista para el siguiente cliente. */
@@ -807,20 +843,23 @@ function mostrarPrecuenta() {
   ventaEnTicket = null;
   $('#anular').hidden = true;
   const lineas = [...carrito].map(([id, cant]) => ({ id, cant, nombre: porId(id).nombre, precio: precioDe(id), total: precioDe(id) * cant, abonado: abonadoA(id) }));
+  const reserva = enEspera(c);
+  const titulo = reserva ? `Reserva de ${c.nombre}` : `Precuenta de ${c.nombre}`;
+  const cuando = reserva ? [diaLargo(diaReserva(c)), c.reservaNota].filter(Boolean).join(' · ') : '';
   const texto = [
-    '*Río Vivo Spa*', `Precuenta de ${c.nombre}`, fechaHora(new Date().toISOString()), '',
+    '*Río Vivo Spa*', titulo, ...(reserva ? [`Para el ${cuando}`] : [fechaHora(new Date().toISOString())]), '',
     ...lineas.map((l) => `${l.cant} × ${l.nombre}: ${cop(l.total)}${l.abonado ? ` (abonado ${cop(l.abonado)})` : ''}`), '',
     `Total consumos: ${cop(c.total)}`,
     ...(c.abonado ? [`Abonos: − ${cop(c.abonado)}`] : []),
     `*${c.saldo < 0 ? `A favor: ${cop(-c.saldo)}` : `Por pagar: ${cop(c.saldo)}`}*`, '',
-    'Este no es un comprobante de pago.',
+    reserva ? (c.abonado ? '¡Tu reserva quedó confirmada! Te esperamos.' : 'La reserva se confirma con el abono.') : 'Este no es un comprobante de pago.',
   ];
   $('#enviar-whatsapp').hidden = false;
   $('#enviar-whatsapp').href = `https://wa.me/${c.cliente?.celular ?? ''}?text=${encodeURIComponent(texto.join('\n'))}`;
   $('#ticket').innerHTML = `
     <h3>Río Vivo Spa</h3>
-    <p class="centro"><b>PRECUENTA</b><br><span class="tenue chico">No es un comprobante de pago</span></p>
-    <p class="centro tenue chico">Santa Fe de Antioquia<br>${esc(fechaHora(new Date().toISOString()))}<br>Cuenta: <b>${esc(c.nombre)}</b></p>
+    <p class="centro"><b>${reserva ? 'RESERVA' : 'PRECUENTA'}</b><br><span class="tenue chico">No es un comprobante de pago</span></p>
+    <p class="centro tenue chico">Santa Fe de Antioquia<br>${esc(fechaHora(new Date().toISOString()))}<br>${reserva ? 'Reserva' : 'Cuenta'}: <b>${esc(c.nombre)}</b>${reserva ? `<br>Para el <b>${esc(cuando)}</b>` : ''}</p>
     <table>
       <thead><tr><th>Cant.</th><th>Detalle</th><th class="num">Valor</th></tr></thead>
       <tbody>${lineas.map((l) => `<tr><td>${l.cant}</td><td>${esc(l.nombre)}<br><span class="tenue chico">${cop(l.precio)} c/u${l.abonado ? ` · abonado ${cop(l.abonado)}` : ''}</span></td><td class="num">${cop(l.total)}</td></tr>`).join('')}</tbody>
@@ -1070,6 +1109,19 @@ $('#lista-abonos').onclick = async (e) => {
   }
 };
 $('#nueva-cuenta').onclick = () => dialogoCuenta('nueva');
+$('#nueva-reserva').onclick = () => dialogoCuenta('reserva');
+$('#cambiar-reserva').onclick = () => dialogoCuenta('editar-reserva');
+$('#llego').onclick = async () => {
+  const id = cuentaActiva?.id;
+  try {
+    const c = await api('POST', `/api/cuentas/${id}/llegada`);
+    if (cuentaActiva?.id === id) usarCuenta(c);
+    aviso(`${c.nombre} ya llegó: ahora es una cuenta abierta`);
+    cargarCuentas().catch(() => {});
+  } catch (err) {
+    aviso(err.message, true);
+  }
+};
 $('#salir-cuenta').onclick = salirDeCuenta;
 $('#cancelar-cuenta').onclick = async () => {
   if (!(await confirmar(`¿Cancelar la cuenta "${cuentaActiva.nombre}"? No tiene consumos.`, 'Cancelar cuenta'))) return;
@@ -1081,7 +1133,7 @@ $('#cancelar-cuenta').onclick = async () => {
   }
   salirDeCuenta();
 };
-$('#lista-cuentas').onclick = (e) => {
+$('#lista-cuentas').onclick = $('#lista-reservas').onclick = (e) => {
   const b = e.target.closest('[data-cuenta]');
   const c = b && cuentas.find((x) => x.id === Number(b.dataset.cuenta));
   if (c) abrirCuenta(c).catch((err) => aviso(err.message, true));
@@ -1103,13 +1155,27 @@ $('#form-cuenta').onsubmit = async (e) => {
   e.preventDefault();
   const nombre = $('#nombre-nueva-cuenta').value.trim();
   const error = (m) => { $('#error-cuenta').textContent = m; $('#error-cuenta').hidden = false; };
+  const reserva = { dia: $('#dia-reserva').value, nota: $('#nota-reserva').value.trim() };
+  if (modoDlgCuenta === 'editar-reserva') {
+    try {
+      usarCuenta(await api('PUT', `/api/cuentas/${cuentaActiva.id}/reserva`, reserva));
+      $('#dlg-cuenta').close();
+      aviso('Reserva actualizada');
+      cargarCuentas().catch(() => {});
+    } catch (err) {
+      error(err.message);
+    }
+    return;
+  }
   if (cuentaElegida === null && !nombre) return error('Elige una cuenta o escribe el nombre de una nueva.');
+  if (modoDlgCuenta === 'reserva' && !reserva.dia) return error('Elige el día en que viene.');
   $('#ok-cuenta').disabled = true;
   try {
     const items = modoDlgCuenta === 'cargar' ? itemsCarrito() : undefined;
     const c = cuentaElegida !== null
       ? await api('POST', `/api/cuentas/${cuentaElegida}/items`, { items })
-      : await api('POST', '/api/cuentas', { nombre, celular: $('#celular-nueva-cuenta').value.trim(), ...(items ? { items } : {}) });
+      : await api('POST', '/api/cuentas', { nombre, celular: $('#celular-nueva-cuenta').value.trim(), ...(items ? { items } : {}),
+          ...(modoDlgCuenta === 'reserva' ? { reserva } : {}) });
     $('#dlg-cuenta').close();
     if (modoDlgCuenta === 'cargar') {
       limpiarVenta();
@@ -1118,6 +1184,7 @@ $('#form-cuenta').onsubmit = async (e) => {
     } else {
       usarCuenta(c);
       $('[data-vista=nueva]').click();
+      if (modoDlgCuenta === 'reserva') aviso('Reserva creada. Agrega el plan y registra el abono.');
     }
   } catch (err) {
     error(err.message);

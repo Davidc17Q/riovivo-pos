@@ -56,9 +56,14 @@
 
       <aside class="panel carrito" aria-label="Venta en curso">
         <div class="modo-cuenta" id="modo-cuenta" hidden>
-          <span>Cuenta abierta</span>
+          <span id="tipo-cuenta">Cuenta abierta</span>
           <b id="nombre-cuenta"></b>
-          <button type="button" class="texto-btn" id="salir-cuenta">Volver a venta rápida</button>
+          <small id="detalle-reserva" hidden></small>
+          <div class="acciones-cuenta">
+            <button type="button" class="texto-btn llego" id="llego" hidden>Ya llegó</button>
+            <button type="button" class="texto-btn" id="cambiar-reserva" hidden>Cambiar fecha</button>
+            <button type="button" class="texto-btn" id="salir-cuenta">Volver a venta rápida</button>
+          </div>
         </div>
         <div class="cabecera" style="margin-bottom:4px">
           <h2 id="titulo-venta">Venta en curso</h2>
@@ -174,6 +179,13 @@
 
     <section id="vista-cuentas" hidden>
       <div class="cabecera">
+        <h2>Reservas</h2>
+        <button type="button" class="btn mini fijo" id="nueva-reserva">Nueva reserva</button>
+      </div>
+      <p class="tenue" style="margin-top:0">Para quien abona antes de venir (por ejemplo, el 50 % por WhatsApp). Agrégale el plan, registra el abono y, cuando llegue, toca "Ya llegó".</p>
+      <div class="cuentas" id="lista-reservas"></div>
+
+      <div class="cabecera" style="margin-top:28px">
         <h2>Cuentas abiertas</h2>
         <button type="button" class="btn primario mini fijo" id="nueva-cuenta">Nueva cuenta</button>
       </div>
@@ -281,6 +293,14 @@
       <label id="lbl-celular-cuenta">Celular (opcional)
         <input type="tel" id="celular-nueva-cuenta" maxlength="20" placeholder="300 123 4567" autocomplete="off">
       </label>
+      <div class="apilado" id="campos-reserva" hidden>
+        <label>Día en que viene
+          <input type="date" id="dia-reserva">
+        </label>
+        <label>Detalles (opcional)
+          <input type="text" id="nota-reserva" maxlength="160" placeholder="Ej. 10:00 a. m., 2 personas, plan Alma" autocomplete="off">
+        </label>
+      </div>
       <p class="error" id="error-cuenta" role="alert" hidden></p>
       <div class="botones">
         <button type="button" class="btn" id="cancelar-dlg-cuenta">Cancelar</button>

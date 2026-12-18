@@ -249,6 +249,10 @@ model Cuenta {
   cliente      Cliente?     @relation(fields: [clienteId], references: [id], onDelete: SetNull)
   ventaId      Int?         @unique
   venta        Venta?       @relation(fields: [ventaId], references: [id])
+  // Reserva: se abre antes de que la persona llegue, para recibir el abono. Sin llegada = en espera.
+  reservaDia   DateTime?    @db.Date
+  reservaNota  String?
+  llegadaEn    DateTime?    @db.Timestamptz(3)
   items        CuentaItem[]
   comandas     Comanda[]
   abonos       Abono[]
