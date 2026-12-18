@@ -551,6 +551,33 @@ ok((await caja('GET', '/api/copia')).s === 403 && (await anon('GET', '/api/copia
   ok(lineas.filter((l) => l.t === 'Usuario').every((l) => l.f.claveHash === '!'), 'la copia no lleva contraseñas');
 }
 
+console.log('— Sesión cambiada en otra pestaña —');
+{
+  // Un navegador = una cookie: la pestaña de admin sigue abierta y en otra entra el vendedor.
+  const nav = cliente();
+  await nav('POST', '/api/login', { usuario: 'admin', clave: 'admin1234' });
+  const idAdmin = (await nav('GET', '/api/me')).d.id;
+  await nav('POST', '/api/login', { usuario: nu, clave: 'clave-e2e-123' });
+  const r = await nav('GET', `/api/reportes?desde=${hoy}&hasta=${hoy}`, null, { 'X-Usuario': String(idAdmin) });
+  ok(r.s === 409 && r.d.sesionCambiada?.nombre === 'Vendedor E2E', 'pantalla de admin con la sesión del vendedor → 409 que dice quién entró', `(${r.s})`);
+  ok((await nav('GET', `/api/reportes?desde=${hoy}&hasta=${hoy}`)).s === 403, 'sin decir de quién es la pantalla, sigue el 403 de siempre');
+  const cs = (await nav('POST', '/api/cuentas', { nombre: 'E2E Sesión ' + nu }, { 'X-Usuario': String(idAdmin) }));
+  ok(cs.s === 409, 'la pantalla equivocada no registra nada a nombre de otro');
+  ok((await nav('GET', '/api/me', null, { 'X-Usuario': String(idAdmin) })).s === 200, '/api/me responde aunque la pantalla sea de otro (para avisar)');
+  ok((await nav('GET', '/api/productos', null, { 'X-Usuario': String(uOtro.id) })).s === 200, 'con el usuario correcto todo sigue igual');
+
+  // Permiso de abonar marcado después de entrar: se toma sin volver a entrar.
+  const cAb = (await otro('POST', '/api/cuentas', { nombre: 'E2E Permiso ' + nu, items: [{ productoId: np.id, cantidad: 1 }] })).d;
+  ok((await otro('POST', `/api/cuentas/${cAb.id}/abonos`, { monto: 1000, metodo: 'TRANSFERENCIA' })).s === 403, 'sin el permiso no abona');
+  await admin('PUT', `/api/usuarios/${uOtro.id}`, { puedeAbonar: true });
+  ok((await otro('GET', '/api/me')).d.puedeAbonar === true, '/api/me ya trae el permiso nuevo');
+  const abP = await otro('POST', `/api/cuentas/${cAb.id}/abonos`, { monto: 1000, metodo: 'TRANSFERENCIA' });
+  ok(abP.s === 201, 'con el permiso recién dado abona sin volver a entrar');
+  await admin('PUT', `/api/usuarios/${uOtro.id}`, { puedeAbonar: false });
+  await admin('POST', `/api/abonos/${abP.d.id}/anular`);
+  await admin('POST', `/api/cuentas/${cAb.id}/cancelar`);
+}
+
 console.log('— Contraseñas e ingreso —');
 const malo = cliente();
 const intento = (clave) => malo('POST', '/api/login', { usuario: nu, clave });

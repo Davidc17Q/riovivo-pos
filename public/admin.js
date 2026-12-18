@@ -6,7 +6,6 @@ let editandoId = null; // producto en edición (null = nuevo)
 let movimientoDe = null; // producto del movimiento de inventario
 
 const TIPOS = { ENTRADA: 'Entrada', SALIDA: 'Salida', AJUSTE: 'Ajuste', VENTA: 'Venta', ANULACION: 'Anulación' };
-const ROLES = { ADMIN: 'Administrador', VENDEDOR: 'Vendedor', COCINA: 'Cocina y bar' };
 const ESTACIONES = { COCINA: 'Cocina', BAR: 'Bar' };
 
 /** Envía un formulario de diálogo: muestra el error dentro o cierra al terminar. */

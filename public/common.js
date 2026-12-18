@@ -131,7 +131,7 @@ window.addEventListener('error', (e) => {
 window.addEventListener('unhandledrejection', (e) => {
   const m = e.reason?.message ?? String(e.reason);
   // Sin internet o sesión vencida ya tienen su propio aviso.
-  if (!/conexión|Sesión vencida|Failed to fetch|NetworkError|aborted/i.test(m)) avisarFalla('pantalla', { mensaje: m });
+  if (!/conexión|Sesión vencida|Sesión cambiada|Failed to fetch|NetworkError|aborted/i.test(m)) avisarFalla('pantalla', { mensaje: m });
 });
 
 /** Franja fija mientras no haya conexión con el servidor. */
@@ -155,6 +155,66 @@ function conexion(hay) {
 }
 window.addEventListener('offline', () => conexion(false));
 
+// ---------- Usuario de esta pantalla ----------
+// La sesión es una cookie por navegador: si en otra pestaña entra otra persona, la cookie cambia
+// para todas. Cada pedido dice para quién se abrió la pantalla y el servidor lo frena si ya no es.
+let yoPantalla = null;
+const ROLES = { ADMIN: 'Administrador', VENDEDOR: 'Vendedor', COCINA: 'Cocina y bar' };
+
+/** Aviso que no se puede ignorar: otra persona entró en este navegador. */
+function sesionCambiada(otro) {
+  if ($('#dlg-sesion')) return;
+  const antes = yoPantalla?.nombre ?? 'otro usuario';
+  const d = document.createElement('dialog');
+  d.id = 'dlg-sesion';
+  d.setAttribute('aria-labelledby', 'titulo-sesion');
+  d.innerHTML = `<div class="apilado">
+      <h2 id="titulo-sesion">Entraste como ${esc(otro.nombre)} en otra pestaña</h2>
+      <p style="margin:0">Esta pantalla era de <b>${esc(antes)}</b>. Para no registrar nada a nombre de quien no es, lo último que intentaste aquí no se hizo.</p>
+      <p class="tenue chico" style="margin:0">En un mismo navegador solo puede haber una persona conectada. Para trabajar con dos usuarios a la vez, abre el otro en una ventana de incógnito o en otro navegador.</p>
+      <div class="botones">
+        <button type="button" class="btn" data-sesion="entrar">Entrar como ${esc(antes)}</button>
+        <button type="button" class="btn primario" data-sesion="seguir" autofocus>Seguir como ${esc(otro.nombre)}</button>
+      </div>
+    </div>`;
+  document.body.append(d);
+  // Sin Esc: la pantalla quedaría con el usuario equivocado.
+  d.addEventListener('cancel', (e) => e.preventDefault());
+  d.onclick = async (e) => {
+    const b = e.target.closest('[data-sesion]');
+    if (!b) return;
+    if (b.dataset.sesion === 'seguir') return location.reload();
+    await fetch('/api/logout', { method: 'POST' }).catch(() => {});
+    location.href = '/login';
+  };
+  d.showModal();
+}
+
+/**
+ * Compara la pantalla con la sesión actual. Si es otra persona, avisa; si es la misma, toma
+ * los permisos de ahora (por ejemplo, "Puede abonar" marcado después de entrar).
+ */
+let revisando = null;
+function revisarSesion() {
+  if (!yoPantalla || revisando) return revisando;
+  revisando = (async () => {
+    try {
+      const r = await fetch('/api/me', { signal: AbortSignal.timeout(10000) });
+      if (r.status === 401) { location.href = '/login?vencida=1'; return; }
+      const ahora = r.ok ? await r.json() : null;
+      if (!ahora) return;
+      if (ahora.id !== yoPantalla.id) return sesionCambiada(ahora);
+      if (ahora.rol !== yoPantalla.rol) return location.reload(); // otra área: el servidor decide a dónde va
+      const cambio = ahora.puedeAbonar !== yoPantalla.puedeAbonar || ahora.nombre !== yoPantalla.nombre;
+      Object.assign(yoPantalla, ahora);
+      if (cambio) document.dispatchEvent(new CustomEvent('sesion-actualizada', { detail: yoPantalla }));
+    } catch { /* sin conexión: ya lo avisa la franja */ } finally {
+      revisando = null;
+    }
+  })();
+  return revisando;
+}
+
 async function api(metodo, url, cuerpo) {
   const firma = metodo === 'POST' ? `${url} ${JSON.stringify(cuerpo ?? null)}` : null;
   const sinRespuesta = () => {
@@ -170,6 +230,7 @@ async function api(metodo, url, cuerpo) {
       headers: {
         ...(cuerpo ? { 'Content-Type': 'application/json' } : {}),
         ...(firma ? { 'X-Operacion': claveOperacion(firma) } : {}),
+        ...(yoPantalla ? { 'X-Usuario': String(yoPantalla.id) } : {}),
       },
       body: cuerpo ? JSON.stringify(cuerpo) : undefined,
       // Con un wifi malo la petición puede quedarse colgada: se corta y se avisa.
@@ -193,6 +254,12 @@ async function api(metodo, url, cuerpo) {
     location.href = '/login?vencida=1';
     throw new Error('Sesión vencida');
   }
+  if (r.status === 409 && datos?.sesionCambiada) {
+    sesionCambiada(datos.sesionCambiada);
+    throw new Error('Sesión cambiada');
+  }
+  // Sin permiso: puede que los permisos hayan cambiado; la pantalla se pone al día.
+  if (r.status === 403) revisarSesion();
   if (!r.ok) throw new Error(datos?.error || 'No se pudo completar la acción');
   return datos;
 }
@@ -203,6 +270,7 @@ let relojAviso;
  * (por ejemplo "Deshacer") y se queda un poco más.
  */
 function aviso(texto, mal = false, accion = null) {
+  if ($('#dlg-sesion')) return; // el aviso de sesión cambiada ya explica qué pasó
   let el = $('#aviso');
   if (!el) {
     el = document.createElement('div');
@@ -392,10 +460,15 @@ function iniciarPestanas(alAbrir) {
 /** Encabezado: nombre del usuario y botón de salir. Devuelve el usuario en sesión. */
 async function iniciarSesionUi() {
   const yo = await api('GET', '/api/me');
+  yoPantalla = yo;
+  // Al volver a esta pestaña (y cada minuto) se revisa que siga siendo la misma persona.
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') revisarSesion(); });
+  window.addEventListener('focus', () => revisarSesion());
+  setInterval(() => { if (document.visibilityState === 'visible') revisarSesion(); }, 60_000);
   // Quién está conectado: iniciales, nombre y rol (el nombre puede coincidir con un área, p. ej. "Administración").
   const iniciales = yo.nombre.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
   $('#yo').textContent = yo.nombre;
-  $('#yo-rol').textContent = { ADMIN: 'Administrador', VENDEDOR: 'Vendedor', COCINA: 'Cocina y bar' }[yo.rol] ?? '';
+  $('#yo-rol').textContent = ROLES[yo.rol] ?? '';
   $('#yo-iniciales').textContent = iniciales || '?';
   $('.usuario').title = `${yo.nombre} · ${$('#yo-rol').textContent}`;
   $('#salir').onclick = async () => {

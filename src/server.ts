@@ -49,6 +49,15 @@ app.addHook('preHandler', async (req, reply) => {
   const accion = req.method !== 'GET' && !req.url.startsWith('/api/logout');
   const u = await usuarioDeSesion(req, accion ? reply : undefined);
   if (!u) return reply.code(401).send({ error: 'Sesión no iniciada' });
+  // La sesión es una cookie por navegador: si en otra pestaña entró otra persona, esta pantalla
+  // sigue creyendo que es la anterior. Se frena antes de hacer nada a nombre de quien no es.
+  const pantalla = req.headers['x-usuario'];
+  if (typeof pantalla === 'string' && pantalla && Number(pantalla) !== u.id && !/^\/api\/(me|logout|falla)(\/|\?|$)/.test(req.url)) {
+    return reply.code(409).send({
+      error: `Entraste como ${u.nombre} en otra pestaña. Esta pantalla era de otro usuario.`,
+      sesionCambiada: { nombre: u.nombre, rol: u.rol },
+    });
+  }
   // Cocina solo usa su tablero: nada de ventas, caja, cuentas ni dinero.
   if (u.rol === 'COCINA' && !/^\/api\/(comandas|me|logout|falla)(\/|\?|$)/.test(req.url)) {
     return reply.code(403).send({ error: 'Tu usuario solo tiene acceso a la pantalla de comandas' });

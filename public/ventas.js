@@ -1491,6 +1491,8 @@ async function vigilarComandas() {
 
 (async () => {
   yo = await iniciarSesionUi();
+  // Permiso de abonar cambiado en Administración: se toma sin volver a entrar.
+  document.addEventListener('sesion-actualizada', () => pintarAbonos());
   // Cierre ciego: el vendedor no ve totales en dinero de la caja ni del día.
   document.body.classList.toggle('vendedor', yo.rol !== 'ADMIN');
   await Promise.all([cargarCaja(), cargarCuentas(), api('GET', '/api/ajustes').then((a) => { ajustes = a; }).catch(() => {})]);
