@@ -60,10 +60,17 @@ Al terminar: Ajustes → **"Empezar desde cero"** otra vez para borrar el ensayo
 ## 4. Cada día
 
 - **Al llegar:** entrar con su usuario y abrir caja contando la base.
+- **Un usuario por navegador:** si en el mismo navegador alguien entra con otro usuario (aunque sea en otra pestaña),
+  las demás pestañas avisan "Entraste como … en otra pestaña" y no guardan nada a nombre de quien no es.
+  Para tener dos usuarios a la vez en el mismo equipo, el segundo entra en una ventana de incógnito o en otro navegador.
 - **Durante el turno:** lo que se consume y se paga al final va a una **cuenta**, no a una venta.
 - **El celular del cliente** es opcional y con su permiso. Sirve para el comprobante y para ver en Reportes quién compra más.
 - **Al salir:** contar el efectivo, cerrar caja y salir de la sesión.
 - **El administrador, en la noche:** descargar la copia y subirla a una carpeta privada de Drive (tiene celulares de clientes). Revisar las diferencias en Cajas y las facturas vencidas en Gastos.
+- **Facturas de proveedores:** en Gastos, con NIT, número, fecha e IVA si lo trae. Si se anota el detalle producto por
+  producto (cantidad y costo unitario), el total sale solo y Reportes muestra "En qué se gasta más". Sin detalle, basta el total.
+- **Reportes:** además de las ventas, muestra los egresos del período (por categoría y por proveedor) y ventas menos
+  egresos, comparados con el período anterior. "Detalle de gastos" baja a Excel una fila por producto de cada factura.
 
 ### Tu supervisión
 
@@ -83,12 +90,15 @@ Al terminar: Ajustes → **"Empezar desde cero"** otra vez para borrar el ensayo
 | El cliente pregunta cómo va su cuenta | Abre la cuenta y toca **Ver precuenta**: se imprime o se envía por WhatsApp sin cobrar |
 | Reservan y abonan por WhatsApp antes de venir | Cuentas → **Nueva reserva** (nombre, día, detalles) → agrega el plan → **+ Registrar abono**. **Ver precuenta** → WhatsApp le envía la confirmación. Cuando llegue: abre la reserva y toca **Ya llegó** |
 | Reservó, abonó y no vino (el abono no se devuelve) | Un administrador cambia el precio del plan al valor del abono y toca **Cerrar cuenta (pagada con abonos)**: queda como venta |
-| Reservó y pide devolución | Un administrador anula el abono (tras devolver el dinero) y cancela la reserva |
+| Reservó y pide devolución | Tras devolver el dinero, un administrador toca **Eliminar abono** y cancela la reserva |
+| Se registró un abono por error | Quien lo registró toca **Eliminar abono** en los primeros 10 minutos (con su caja abierta). Después, un administrador. Queda anotado quién lo eliminó |
 | Abonan a un plan o consumo | **+ Registrar abono** y elige en "Para qué es" el consumo; queda marcado debajo de esa línea con lo que falta |
 | Hay que cobrar otro precio | En la venta o cuenta, toca el precio del producto (lápiz) y escribe el nuevo. Solo cambia ahí. Recepción puede bajarlo hasta el tope de descuento de Ajustes; más, un administrador |
 | Se cobró algo equivocado | Solo un administrador: Ventas del día → ticket → Anular, y registrar la correcta |
 | "Esta caja quedó abierta de otro día" | Cerrarla con su conteo y abrir una nueva |
 | Olvidó la contraseña | Administrador: Usuarios → Contraseña |
+| "Entraste como … en otra pestaña" | Otra persona entró en este navegador. **Seguir como** ella, o **Entrar como** la anterior (cierra la otra sesión) |
+| "No tienes permiso para registrar abonos" | Un administrador marca "Puede registrar abonos" en Usuarios; se toma solo, sin volver a entrar |
 | "Demasiados intentos" | Esperar 10 minutos |
 | No suena un pedido | Dar un clic en la página y revisar el volumen. El pedido también llega a WhatsApp |
 | La pantalla se ve rara después de un cambio | Recargar con F5 |
